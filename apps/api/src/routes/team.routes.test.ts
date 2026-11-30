@@ -4,7 +4,7 @@ import { validateSciBriefInput, validateTeamMember, type TeamMemberDto } from '@
 describe('team member input', () => {
   it('accepts a name and a team, copying the Indonesian role to English', () => {
     const result = validateTeamMember({ team: 'advisor', name: ' Sari ', roleId: 'Penasihat' })
-    expect(result.ok && result.value).toEqual({ team: 'advisor', name: 'Sari', roleId: 'Penasihat', roleEn: 'Penasihat', photoUrl: null, sortOrder: 0, visible: true } satisfies Omit<TeamMemberDto, 'id'>)
+    expect(result.ok && result.value).toEqual({ team: 'advisor', name: 'Sari', roleId: 'Penasihat', roleEn: 'Penasihat', shortBioId: '', shortBioEn: '', bioId: '', bioEn: '', quoteId: '', quoteEn: '', photoUrl: null, sortOrder: 0, visible: true } satisfies Omit<TeamMemberDto, 'id'>)
   })
 
   it('rejects an unknown team and a photo address that could run script or leave the site by protocol', () => {

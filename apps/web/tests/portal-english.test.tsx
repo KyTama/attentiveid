@@ -12,10 +12,10 @@ describe('portal in English', () => {
 
   it('shows the Team page in English', async () => {
     render(<TeamCmsPage />)
-    expect(screen.getByRole('heading', { name: 'Team on the Practitioners page' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Our Teams' })).toBeInTheDocument()
     expect(await screen.findByText('No names yet.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Add' })).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: 'Psychologists' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Scientists' })).toBeInTheDocument()
   })
 
   it('has every menu label in both languages', () => {

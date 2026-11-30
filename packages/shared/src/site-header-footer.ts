@@ -71,10 +71,22 @@ export const DEFAULT_HEADER_FOOTER: HeaderFooterSettings = {
         children: [
           { id: 'academic-articles', visible: true, label: both('Artikel Ilmiah', 'Academic Articles'), url: '/articles', comingSoon: false },
           { id: 'scientific-brief', visible: true, label: both('Ringkasan Ilmiah', 'Scientific Brief'), url: '/sci-brief', comingSoon: false },
-          { id: 'laboratory', visible: true, label: both('Laboratorium', 'Laboratory'), url: '', comingSoon: true },
+          { id: 'laboratory', visible: true, label: both('Laboratorium', 'Laboratory'), url: '/laboratory', comingSoon: false },
         ],
       },
-      { id: 'psychologists', visible: true, label: both('Praktisi kami', 'Our Practitioners'), url: '/#psychologists', children: [] },
+      {
+        id: 'psychologists',
+        visible: true,
+        label: both('Tim kami', 'Our Teams'),
+        url: '',
+        children: [
+          { id: 'team-psychologists', visible: true, label: both('Psikolog', 'Psychologists'), url: '/psychologists', comingSoon: false },
+          { id: 'team-scientists', visible: true, label: both('Ilmuwan', 'Scientists'), url: '/teams/scientists', comingSoon: false },
+          { id: 'team-counselors', visible: true, label: both('Konselor', 'Counselors'), url: '/teams/counselors', comingSoon: false },
+          { id: 'team-operations', visible: true, label: both('Operasional', 'Operations'), url: '/teams/operations', comingSoon: false },
+          { id: 'team-advisors', visible: true, label: both('Penasihat', 'Advisors'), url: '/teams/advisors', comingSoon: false },
+        ],
+      },
       { id: 'locations', visible: true, label: both('Lokasi', 'Locations'), url: '/#locations', children: [] },
       { id: 'faq', visible: true, label: both('Tanya jawab', 'FAQ'), url: '/#faq', children: [] },
     ],
@@ -103,6 +115,26 @@ export const DEFAULT_HEADER_FOOTER: HeaderFooterSettings = {
     email: 'contact@attentiveid.com',
     copyright: both('Attentive.id. Seluruh hak dilindungi.', 'Attentive.id. All rights reserved.'),
   },
+}
+
+/**
+ * A saved menu that still has the old, untouched entries gets the new ones: "Our Practitioners" becomes "Our Teams" and
+ * the Laboratory stops saying "coming soon". Anything somebody changed by hand is left as it is.
+ */
+export const upgradeLegacyMenu = (settings: HeaderFooterSettings): HeaderFooterSettings => {
+  const fresh = DEFAULT_HEADER_FOOTER.header.items
+  const teams = fresh.find((item) => item.id === 'psychologists')!
+  const laboratory = fresh.find((item) => item.id === 'our-science')!.children.find((child) => child.id === 'laboratory')!
+  const items = settings.header.items.map((item) => {
+    if (item.id === 'psychologists' && item.children.length === 0 && item.url === '/#psychologists' && item.label.en === 'Our Practitioners') {
+      return { ...teams, visible: item.visible }
+    }
+    return {
+      ...item,
+      children: item.children.map((child) => (child.id === 'laboratory' && child.comingSoon && !child.url ? { ...laboratory, visible: child.visible, label: child.label } : child)),
+    }
+  })
+  return { ...settings, header: { ...settings.header, items } }
 }
 
 type Raw = Record<string, unknown>

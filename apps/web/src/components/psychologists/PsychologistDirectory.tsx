@@ -17,7 +17,8 @@ import { INTERACTIVE_SPRING } from '@/lib/motion'
 import { PsychologistDirectoryCard } from './PsychologistDirectoryCard'
 import { PsychologistDirectoryFilters } from './PsychologistDirectoryFilters'
 import { PsychologistDirectoryReassurance } from './PsychologistDirectoryReassurance'
-import { TeamSections } from './TeamSections'
+import { TeamSwitcher } from './TeamSwitcher'
+import { FitQuiz } from './FitQuiz'
 
 function DirectoryLoadingState() {
   const { t } = useTranslation()
@@ -47,6 +48,7 @@ export function PsychologistDirectory() {
   const experienceLevel = query.experienceLevel ?? 'all'
   const search = query.search ?? ''
   const [searchDraft, setSearchDraft] = useState({ urlValue: search, value: search })
+  const [fitOpen, setFitOpen] = useState(false)
   const searchInputValue = searchDraft.urlValue === search ? searchDraft.value : search
   const locale = i18n.resolvedLanguage === 'id' ? 'id' as const : 'en' as const
   const requestKey = `${search}\u0000${supportArea}\u0000${experienceLevel}\u0000${requestVersion}\u0000${locale}`
@@ -125,17 +127,18 @@ export function PsychologistDirectory() {
               {t('routes.psychologists.title')}
             </h1>
             <p className="mx-auto mt-6 max-w-2xl text-base font-[450] leading-relaxed text-secondary sm:text-lg sm:leading-8">{t('routes.psychologists.description')}</p>
-            <motion.a
-              className="mt-8 inline-flex min-h-11 rounded-md bg-primary px-5 py-3 text-sm font-semibold text-secondary outline-none focus-visible:ring-2 focus-visible:ring-secondary focus-visible:ring-offset-2"
-              href={whatsappUrl}
-              rel="noopener noreferrer"
-              target="_blank"
+            <motion.button
+              aria-expanded={fitOpen}
+              className="mt-8 inline-flex min-h-11 cursor-pointer rounded-md bg-primary px-5 py-3 text-sm font-semibold text-secondary outline-none focus-visible:ring-2 focus-visible:ring-secondary focus-visible:ring-offset-2"
+              onClick={() => setFitOpen((open) => !open)}
               transition={INTERACTIVE_SPRING}
+              type="button"
               whileHover={{ y: -3 }}
               whileTap={{ scale: 0.98 }}
             >
               {t('routes.psychologists.introAction')}
-            </motion.a>
+            </motion.button>
+            {fitOpen && <FitQuiz askAdmin={createWhatsAppLink} locale={locale} onClose={() => setFitOpen(false)} />}
             <div className="mx-auto mt-10 flex max-w-2xl flex-col items-center justify-center gap-3 border-t border-secondary/10 pt-6 text-sm font-medium text-secondary sm:flex-row sm:gap-8">
               <p className="flex items-center gap-2"><CheckCircle2 aria-hidden="true" className="text-primary" size={17} />{t('routes.psychologists.introFacts.formats')}</p>
               <p className="flex items-center gap-2"><CheckCircle2 aria-hidden="true" className="text-primary" size={17} />{t('routes.psychologists.introFacts.lifeStages')}</p>
@@ -219,7 +222,7 @@ export function PsychologistDirectory() {
           </div>
         </section>
 
-        <TeamSections />
+        <TeamSwitcher current="psych" />
         <PsychologistDirectoryReassurance />
       </main>
       <SiteFooter />

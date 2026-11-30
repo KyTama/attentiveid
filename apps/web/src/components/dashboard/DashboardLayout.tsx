@@ -271,6 +271,12 @@ export function DashboardLayout() {
           icon: <BookOpenText className="size-4 shrink-0 stroke-[1.75]" aria-hidden="true" />,
           show: isAdmin,
         },
+        {
+          to: '/dashboard/laboratory',
+          label: t('dashboard.navLab', 'Laboratorium'),
+          icon: <FlaskConical className="size-4 shrink-0 stroke-[1.75]" aria-hidden="true" />,
+          show: isAdmin,
+        },
       ],
     },
     {

@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useAuth } from '../../features/auth/auth-context'
+import { PublicationEditor } from './PublicationEditor'
 
 export interface ArticleCmsItem {
   id: string
@@ -709,6 +710,7 @@ export function ArticlesCmsPage() {
                   </div>
                 </div>
               </form>
+              {editingArticleId && <PublicationEditor articleId={editingArticleId} />}
             </motion.div>
           </motion.div>
         )}

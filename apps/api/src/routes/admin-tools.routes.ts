@@ -35,6 +35,7 @@ export interface PsychologistShareLookup {
 }
 
 export interface AdminToolsRoutesDependencies {
+  serviceMeta?: ReturnType<typeof createServiceMetaReader>
   tokenService: Pick<AuthTokenService, 'verifyAccessToken'>
   userRepository: Pick<AuthUserRepository, 'findById'>
   repository: AdminToolsRepository
@@ -52,6 +53,7 @@ const isUniqueViolation = (error: unknown) => {
 const escapeHtml = (value: string) =>
   value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
+import { createServiceMetaReader } from '../services/our-services-meta'
 export const SHARE_IMAGE_MAX_BYTES = 2 * 1024 * 1024
 
 /** Detects jpeg/png/webp from the file's first bytes (the declared type is not trusted). */
@@ -106,6 +108,7 @@ export const createAdminToolsRoutes = (dependencies: AdminToolsRoutesDependencie
   })
   const repository = dependencies.repository
   const now = dependencies.now ?? (() => new Date())
+  const serviceMeta = dependencies.serviceMeta ?? createServiceMetaReader()
 
   return new Elysia({ name: 'admin-tools-routes' })
     .use(roleGuard)
@@ -114,6 +117,12 @@ export const createAdminToolsRoutes = (dependencies: AdminToolsRoutesDependencie
       set.headers['cache-control'] = 'public, max-age=60'
       return { status: 'success', products: await repository.listActiveFeatured(now()) }
     }, { detail: { tags: ['Featured'], summary: 'Featured products running right now' } })
+    // Whether the catalog has a page for this slug, so the site never shows an empty frame for a mistyped address.
+    .get('/api/content/our-services/:slug', async ({ params, set }: any) => {
+      const found = await serviceMeta(params.slug)
+      set.headers['cache-control'] = 'public, max-age=300'
+      return { status: 'success', exists: found === undefined ? null : Boolean(found) }
+    }, { detail: { tags: ['Share previews'], summary: 'Does the services catalog have this page' } })
     .get('/api/content/share-html', async ({ query, set }: any) => {
       const path = normalizeSharePath(String(query.path ?? '/')) ?? '/'
       let preview: { title: string; description: string; imageUrl: string } | null = await repository.getSharePreview(path)
@@ -127,6 +136,18 @@ export const createAdminToolsRoutes = (dependencies: AdminToolsRoutesDependencie
             title: preview?.title || `${psych.name} — Attentive.id`,
             description: preview?.description || psych.shortBio || psych.biography || DEFAULT_DESCRIPTION,
             imageUrl: directoryImage || preview?.imageUrl || DEFAULT_SHARE_IMAGE,
+          }
+        }
+      }
+      // A service of the catalog previews as the catalog itself would; a thumbnail set in the portal still wins.
+      const serviceMatch = path.match(/^\/our-services\/([a-z0-9][a-z0-9-]*)$/)
+      if (serviceMatch) {
+        const service = await serviceMeta(serviceMatch[1]!)
+        if (service) {
+          preview = {
+            title: preview?.title || service.title,
+            description: preview?.description || service.description || DEFAULT_DESCRIPTION,
+            imageUrl: preview?.imageUrl || service.imageUrl || DEFAULT_SHARE_IMAGE,
           }
         }
       }

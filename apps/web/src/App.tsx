@@ -10,6 +10,7 @@ import { LandingPage } from './pages/LandingPage'
 import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { PsychologistProfilePage } from './pages/PsychologistProfilePage'
+import { TeamPage } from './pages/TeamPage'
 import { PsychologistsPage } from './pages/PsychologistsPage'
 import { PreviewLandingPage } from './pages/PreviewLandingPage'
 import { ArticlesPage } from './pages/ArticlesPage'
@@ -55,6 +56,8 @@ import { FreeSessionCmsPage } from './pages/dashboard/FreeSessionCmsPage'
 import { BookingsCmsPage } from './pages/dashboard/BookingsCmsPage'
 import { SciBriefCmsPage } from './pages/dashboard/SciBriefCmsPage'
 import { TeamCmsPage } from './pages/dashboard/TeamCmsPage'
+import { LabCmsPage } from './pages/dashboard/LabCmsPage'
+import { LaboratoryPage } from './pages/LaboratoryPage'
 import { ExperimentalFormsPage } from './pages/dashboard/ExperimentalPages'
 import { SystemMapPage } from './pages/dashboard/SystemMapPage'
 import { EXPERIMENTAL_EMAILS } from './features/experimental/access'
@@ -86,6 +89,7 @@ export function AppRoutes({
           <Route path="preview/landing" element={<PreviewLandingPage loader={previewLandingLoader} />} />
           <Route path="psychologists" element={<PsychologistsPage />} />
           <Route path="psychologists/:slug" element={<PsychologistProfilePage />} />
+          <Route path="teams/:slug" element={<TeamPage />} />
           <Route path="articles" element={<ArticlesPage />} />
           <Route path="articles/:slug" element={<ArticleDetailPage />} />
           <Route path="free-session" element={<FreeSessionPage />} />
@@ -100,6 +104,7 @@ export function AppRoutes({
           <Route path="let-there-be-light" element={<LetThereBeLightPage />} />
           <Route path="sci-brief" element={<SciBriefPage />} />
           <Route path="sci-brief/:slug" element={<SciBriefDetailPage />} />
+          <Route path="laboratory" element={<LaboratoryPage />} />
         </Route>
 
         {/* Native Consultation Booking Wizard (No Public Navbar/Footer Chrome) */}
@@ -172,6 +177,14 @@ export function AppRoutes({
             element={
               <ProtectedRoute allowedRoles={['admin', 'psychologist']}>
                 <PsychologistProfileSelfPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="laboratory"
+            element={
+              <ProtectedRoute allowedRoles={['admin']}>
+                <LabCmsPage />
               </ProtectedRoute>
             }
           />

@@ -232,6 +232,22 @@ export function HeroSlideVisual({
   }
 
   if (slide.layout === 'scientific-brief') {
+    // Staff uploaded their own picture and hid all the paper sheets and cards around it: let it fill the whole box.
+    if (slide.hasCustomMedia && show('photo') && !['leftSheet', 'rightSheet', 'stat', 'badge', 'pill'].some(show)) {
+      return (
+        <div className={containerClass}>
+          <img
+            src={slide.imageSrc}
+            alt={slide.imageAlt}
+            width="1600"
+            height="1600"
+            loading="lazy"
+            fetchPriority={isActive ? 'auto' : 'low'}
+            className="h-full w-full object-cover"
+          />
+        </div>
+      )
+    }
     return (
       <div
         className={containerClass}

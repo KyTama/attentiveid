@@ -394,7 +394,7 @@ describe('homepage', () => {
     expect(menu).toBeInTheDocument()
     expect(menu.querySelector('a[href="/articles"]')).toHaveTextContent('Academic Articles')
     expect(menu.querySelector('a[href="/sci-brief"]')).toHaveTextContent('Scientific Brief')
-    expect(menu.querySelector('[aria-disabled="true"]')).toHaveTextContent(/Laboratory.*Coming Soon/)
+    expect(menu.querySelector('a[href="/laboratory"]')).toHaveTextContent('Laboratory')
 
     await user.click(screen.getByRole('button', { name: /open navigation menu/i }))
     const mobileDrawer = document.getElementById('homepage-mobile-menu')!
@@ -405,7 +405,7 @@ describe('homepage', () => {
     await user.click(mobileScienceToggle)
     expect(mobileDrawer.querySelector('a[href="/articles"]')).toHaveTextContent('Academic Articles')
     expect(mobileDrawer.querySelector('a[href="/sci-brief"]')).toHaveTextContent('Scientific Brief')
-    expect(mobileDrawer.querySelector('div[aria-disabled="true"]')).toHaveTextContent(/Laboratory.*Coming Soon/)
+    expect(mobileDrawer.querySelector('a[href="/laboratory"]')).toHaveTextContent('Laboratory')
 
     await act(async () => {
       await i18n.changeLanguage('id')
@@ -419,12 +419,12 @@ describe('homepage', () => {
     const desktopMenuIdEl = document.getElementById(desktopMenuId)!
     expect(desktopMenuIdEl.querySelector('a[href="/articles"]')).toHaveTextContent('Artikel Ilmiah')
     expect(desktopMenuIdEl.querySelector('a[href="/sci-brief"]')).toHaveTextContent('Ringkasan Ilmiah')
-    expect(desktopMenuIdEl.querySelector('[aria-disabled="true"]')).toHaveTextContent(/Laboratorium.*Segera Hadir/)
+    expect(desktopMenuIdEl.querySelector('a[href="/laboratory"]')).toHaveTextContent('Laboratorium')
 
     expect(mobileDrawer.querySelector('a[href="/our-services"]')).toHaveTextContent('Layanan kami')
     expect(mobileDrawer.querySelector('a[href="/articles"]')).toHaveTextContent('Artikel Ilmiah')
     expect(mobileDrawer.querySelector('a[href="/sci-brief"]')).toHaveTextContent('Ringkasan Ilmiah')
-    expect(mobileDrawer.querySelector('div[aria-disabled="true"]')).toHaveTextContent(/Laboratorium.*Segera Hadir/)
+    expect(mobileDrawer.querySelector('a[href="/laboratory"]')).toHaveTextContent('Laboratorium')
   })
 
   it('animates hero tab progress smoothly and continues autoplay after clicking a tab', async () => {

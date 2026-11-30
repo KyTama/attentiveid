@@ -1862,7 +1862,7 @@ export function LandingCmsPage() {
                       </label>
                       <button
                         type="button"
-                        className="cursor-pointer rounded-lg bg-[#132B3A] px-3 py-1.5 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                        className="cursor-pointer rounded-lg bg-[#132B3A] px-3 py-1.5 font-semibold text-[#fff] disabled:cursor-not-allowed disabled:opacity-50"
                         disabled={heroSlides.length >= HERO_SLIDES_MAX}
                         onClick={() => addHeroSlide(newSlideLayout)}
                       >
@@ -1892,7 +1892,7 @@ export function LandingCmsPage() {
                             onClick={() => setHeroPreviewSlide(slideIdx)}
                             className={`px-2.5 py-2 rounded-lg text-left transition-all cursor-pointer border ${
                               isActiveSlide
-                                ? 'bg-[#132B3A] text-white border-[#132B3A] shadow-xs ring-2 ring-amber-400'
+                                ? 'bg-[#132B3A] text-[#fff] border-[#132B3A] shadow-xs ring-2 ring-amber-400'
                                 : isVisibleSlide
                                   ? 'bg-white text-slate-700 hover:bg-slate-50 border-slate-300'
                                   : 'bg-slate-100/80 text-slate-400 hover:bg-slate-100 border-slate-200'
