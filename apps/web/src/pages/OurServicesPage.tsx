@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ExternalLink } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { SiteFooter } from '@/components/landing/SiteFooter'
 import { SiteHeader } from '@/components/landing/SiteHeader'
-import { safeServicesHash, serviceSlugHash, SERVICE_SLUG } from '@/features/our-services/links'
+import { safeServicesHash, serviceFrameAddress, serviceSlugHash, SERVICE_SLUG } from '@/features/our-services/links'
 
 export const OUR_SERVICES_ORIGIN = 'https://ourservices.attentiveid.com'
 
@@ -30,9 +29,25 @@ export function OurServicesPage() {
   const fromCatalog = Boolean((location.state as { fromCatalog?: boolean } | null)?.fromCatalog)
   // The first address keeps the language it was opened with; later changes go by message so the frame does not reload.
   const [initialBase] = useState(() => ourServicesUrl(lang))
-  const [frame, setFrame] = useState({ src: `${initialBase}${hash}`, key: location.key })
+  const address = serviceFrameAddress(initialBase, slug, location.hash)
+  const [frame, setFrame] = useState({ src: address, key: location.key })
   // A link followed on this site (header, footer, a shared address) opens that address in a fresh frame.
-  if (!fromCatalog && frame.key !== location.key) setFrame({ src: `${initialBase}${hash}`, key: location.key })
+  if (!fromCatalog && frame.key !== location.key) setFrame({ src: address, key: location.key })
+
+  // A slug the catalog does not have would leave an empty frame: show the catalog's own "not available" list instead.
+  useEffect(() => {
+    if (fromCatalog || !slug || address.includes('#') || !SERVICE_SLUG.test(slug)) return
+    let cancelled = false
+    void fetch(`/api/content/our-services/${slug}`)
+      .then((response) => response.json())
+      .then((json: { exists?: boolean | null }) => {
+        if (!cancelled && json?.exists === false) setFrame({ src: `${initialBase}${serviceSlugHash(slug)}`, key: location.key })
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [address, fromCatalog, initialBase, location.key, slug])
   // Until the catalog reports its height, the frame fills the window and scrolls by itself.
   const [measured, setMeasured] = useState<{ key: string; height: number } | null>(null)
   const height = measured?.key === frame.key ? measured.height : null
@@ -120,17 +135,6 @@ export function OurServicesPage() {
           style={full ? { height } : undefined}
           title={t('homepage.nav.ourServices')}
         />
-        <div className="flex justify-center px-4 py-1.5">
-          <a
-            className="inline-flex items-center gap-2 rounded-full border border-secondary/15 bg-white px-4 py-1.5 text-xs font-semibold text-secondary transition-colors hover:bg-secondary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            href={`${ourServicesUrl(lang)}${hash}`}
-            rel="noopener noreferrer"
-            target="_blank"
-          >
-            {t('homepage.nav.ourServicesOpen', 'Buka di tab baru')}
-            <ExternalLink aria-hidden="true" className="size-4" />
-          </a>
-        </div>
       </main>
       {full && <SiteFooter />}
     </div>

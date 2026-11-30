@@ -1,3 +1,4 @@
+import { serviceFrameAddress } from '../src/features/our-services/links'
 import { useEffect } from 'react'
 import { act, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
@@ -17,7 +18,7 @@ describe('our services page: opening a service directly', () => {
     await i18n.changeLanguage('id')
   })
 
-  it('opens the service named after the # in the address inside the frame, and keeps it in the new-tab link', () => {
+  it('opens the service named after the # in the address inside the frame', () => {
     const view = render(
       <MemoryRouter initialEntries={['/our-services#detail-p-konseling-dewasa']}>
         <OurServicesPage />
@@ -25,7 +26,6 @@ describe('our services page: opening a service directly', () => {
     )
     const frame = view.container.querySelector('iframe') as HTMLIFrameElement
     expect(frame.getAttribute('src')).toBe(`${OUR_SERVICES_ORIGIN}/?lang=id#detail-p-konseling-dewasa`)
-    expect(screen.getAllByRole('link', { name: /tab baru/i })[0]).toHaveAttribute('href', `${OUR_SERVICES_ORIGIN}/?lang=id#detail-p-konseling-dewasa`)
   })
 
   it('ignores an odd fragment', () => {
@@ -57,7 +57,6 @@ describe('our services page', () => {
     expect(post).toHaveBeenLastCalledWith({ type: 'attentive-lang', lang: 'en' }, OUR_SERVICES_ORIGIN)
     // the frame is not reloaded
     expect(frame.getAttribute('src')).toBe(`${OUR_SERVICES_ORIGIN}/?lang=id`)
-    expect(screen.getAllByRole('link', { name: /open in a new tab/i })[0]).toHaveAttribute('href', `${OUR_SERVICES_ORIGIN}/?lang=en`)
   })
 
   it('keeps the frame as tall as the window, so the catalog chat assistant stays in view, whatever height the catalog reports', async () => {
@@ -99,17 +98,15 @@ describe('/our-services/<slug>', () => {
       window.dispatchEvent(new MessageEvent('message', { data, origin, source: frame.contentWindow as any }))
     })
 
-  it('opens that service, follows the catalog in the address and the new-tab link, and obeys a later site link', () => {
+  it('opens that service, follows the catalog in the address, and obeys a later site link', () => {
     const view = at('/our-services/p-konseling-anak')
     const frame = frameOf(view)
     expect(frame.src).toContain('#detail-p-konseling-anak')
-    const newTab = () => view.container.querySelector('a[target="_blank"][href^="' + OUR_SERVICES_ORIGIN + '"]') as HTMLAnchorElement
 
     say(frame, { type: 'attentive-service', id: 'p-konseling-family' })
     say(frame, { type: 'attentive-service', id: '../dashboard' })
     say(frame, { type: 'attentive-service', id: 'p-other' }, 'https://example.com')
     expect(router.path).toBe('/our-services/p-konseling-family')
-    expect(newTab().href).toContain('#detail-p-konseling-family')
     // The frame that already shows it is left alone.
     expect(frameOf(view)).toBe(frame)
     expect(frame.src).toContain('#detail-p-konseling-anak')
@@ -142,3 +139,15 @@ describe('/our-services/<slug>', () => {
     view.unmount()
   })
 })
+
+describe('catalog page addresses', () => {
+  it('opens a service slug as its own catalog page, and keeps the old id and fragment forms', () => {
+    const base = `${OUR_SERVICES_ORIGIN}/?lang=en`
+    expect(serviceFrameAddress(base, 'couple-counseling', '')).toBe(`${OUR_SERVICES_ORIGIN}/couple-counseling?lang=en`)
+    expect(serviceFrameAddress(base, 'p-konseling-anak', '')).toBe(`${base}#detail-p-konseling-anak`)
+    expect(serviceFrameAddress(base, undefined, '#cari-karier')).toBe(`${base}#cari-karier`)
+    expect(serviceFrameAddress(base, 'admin', '')).toBe(`${base}#detail-admin`)
+    expect(serviceFrameAddress(base, undefined, '')).toBe(base)
+  })
+})
+
