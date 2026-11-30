@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { EMPTY_PUBLICATION, parseApaCitation, type ArticlePublication } from '@attentiveid/shared'
+import { EMPTY_PUBLICATION, parseApaCitation, readPublication, type ArticlePublication } from '@attentiveid/shared'
 import { useAuth } from '@/features/auth/auth-context'
 import { useTx } from '@/features/i18n/use-tx'
 
@@ -23,7 +23,9 @@ export function PublicationEditor({ articleId }: { articleId: string }) {
     return json
   }, [getAuthHeaders, tx])
 
-  const fill = (publication: ArticlePublication) => {
+  // Whatever arrives is made into a complete set of fields, so a surprising answer can never break the editor.
+  const fill = (input: unknown) => {
+    const publication = readPublication(input)
     setValue(publication)
     setAuthors(publication.authors.join('; '))
   }
