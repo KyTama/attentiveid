@@ -6,5 +6,7 @@
   "897abaf": "Website editor: add more highlight slides, up to ten. A new slide starts hidden; added slides can be removed.",
   "87353b0": "In highlight slide descriptions, **words** now show in bold and line breaks are kept, instead of printing the stars.",
   "c3172a5": "Website editor: see earlier published highlight slides, restore one, or schedule a highlight to go live at a chosen date and time.",
-  "0377863": "Service links and their previews follow the services catalog. New pages: Our Teams (scientists, counselors, operations, advisors) and Laboratory (projects and an idea board). Find your fit asks six questions and suggests psychologists. Articles show publication details and have a request form to the scientist. The slide picture can fill its box, and dark-mode buttons are readable. The open-in-new-tab button on Our Services is gone."
+  "0377863": "Service links and their previews follow the services catalog. New pages: Our Teams (scientists, counselors, operations, advisors) and Laboratory (projects and an idea board). Find your fit asks six questions and suggests psychologists. Articles show publication details and have a request form to the scientist. The slide picture can fill its box, and dark-mode buttons are readable. The open-in-new-tab button on Our Services is gone.",
+  "8a3f8ac": "Website updates now reach the server reliably: the biggest download is split into parts, kept between updates, and given more time. Nothing changes for visitors.",
+  "799c471": "Update History: earlier releases now have plain descriptions."
 }
