@@ -772,6 +772,12 @@ export const teamMembers = pgTable('team_members', {
     name: text('name').notNull(),
     roleId: text('role_id').default('').notNull(),
     roleEn: text('role_en').default('').notNull(),
+    shortBioId: text('short_bio_id').default('').notNull(),
+    shortBioEn: text('short_bio_en').default('').notNull(),
+    bioId: text('bio_id').default('').notNull(),
+    bioEn: text('bio_en').default('').notNull(),
+    quoteId: text('quote_id').default('').notNull(),
+    quoteEn: text('quote_en').default('').notNull(),
     photoUrl: text('photo_url'),
     sortOrder: integer('sort_order').default(0).notNull(),
     visible: boolean('visible').default(true).notNull(),
@@ -1182,6 +1188,52 @@ export const emailCampaignRecipients = pgTable('email_campaign_recipients', {
     index('email_campaign_recipients_queue_idx').on(table.status, table.nextAttemptAt),
     index('email_campaign_recipients_attempted_idx').on(table.attemptedAt)
 ]);
+
+// Publication details of a scientific article (kept outside revisions: they describe the published work).
+export const articlePublications = pgTable('article_publications', {
+    articleId: uuid('article_id').primaryKey().references(() => articles.id, { onDelete: 'cascade' }),
+    data: jsonb('data').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull()
+});
+
+export const labProjects = pgTable('lab_projects', {
+    id: uuid('id').defaultRandom().primaryKey(),
+    titleId: text('title_id').notNull(),
+    titleEn: text('title_en').notNull(),
+    summaryId: text('summary_id').default('').notNull(),
+    summaryEn: text('summary_en').default('').notNull(),
+    visible: boolean('visible').default(true).notNull(),
+    sortOrder: integer('sort_order').default(0).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull()
+});
+
+export const labIdeas = pgTable('lab_ideas', {
+    id: uuid('id').defaultRandom().primaryKey(),
+    text: text('text').notNull(),
+    status: text('status').default('pending').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull()
+}, (table) => [
+    index('lab_ideas_status_idx').on(table.status),
+    check('lab_ideas_status_valid', sql`${table.status} in ('pending', 'approved', 'rejected')`)
+]);
+
+export const labIdeaVotes = pgTable('lab_idea_votes', {
+    ideaId: uuid('idea_id').notNull().references(() => labIdeas.id, { onDelete: 'cascade' }),
+    voter: text('voter').notNull()
+}, (table) => [
+    uniqueIndex('lab_idea_votes_once_idx').on(table.ideaId, table.voter),
+    index('lab_idea_votes_voter_idx').on(table.voter)
+]);
+
+export const labMessages = pgTable('lab_messages', {
+    id: uuid('id').defaultRandom().primaryKey(),
+    kind: text('kind').notNull(),
+    projectTitle: text('project_title').default('').notNull(),
+    name: text('name').notNull(),
+    email: text('email').notNull(),
+    message: text('message').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull()
+});
 
 // Highlight cards that are to go live later. Only the highlight section is replaced when the time comes.
 export const landingSchedules = pgTable('landing_schedules', {

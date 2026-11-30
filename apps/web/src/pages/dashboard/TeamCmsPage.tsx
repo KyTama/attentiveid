@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { TEAM_GROUP_LABELS, TEAM_GROUPS, validateTeamMember, type TeamGroup, type TeamMemberDto } from '@attentiveid/shared'
+import { TEAM_GROUP_LABELS, TEAM_GROUPS, TEAM_TEXT_LIMITS, validateTeamMember, type TeamGroup, type TeamMemberDto } from '@attentiveid/shared'
 import { listAllTeam, removeTeamMember, saveTeamMember } from '@/features/team/service'
 import { useTx } from '@/features/i18n/use-tx'
+import { uploadLandingImage } from '@/features/content/service'
+import { getActiveAuthHeaders } from '@/features/auth/auth-context'
 
-const empty = { team: 'psych' as TeamGroup, name: '', roleId: '', roleEn: '', photoUrl: '', sortOrder: '0', visible: true }
+const empty = { team: 'scientist' as TeamGroup, name: '', roleId: '', roleEn: '', shortBioId: '', shortBioEn: '', bioId: '', bioEn: '', quoteId: '', quoteEn: '', photoUrl: '', sortOrder: '0', visible: true }
 const field = 'mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-gold-500'
 
 /** Names under the team sub-sections of the Our Practitioners page. */
@@ -18,6 +20,7 @@ export function TeamCmsPage() {
     roleEn: 'At most 160 characters.',
     photoUrl: 'The photo address must start with / or https://.',
     sortOrder: 'Order must be a number from 0 to 9999.',
+    shortBioId: 'Short bio is too long.', shortBioEn: 'Short bio is too long.', bioId: 'Full bio is too long.', bioEn: 'Full bio is too long.', quoteId: 'Quote is too long.', quoteEn: 'Quote is too long.',
   }
   const [members, setMembers] = useState<TeamMemberDto[] | null>(null)
   const [form, setForm] = useState(empty)
@@ -65,6 +68,28 @@ export function TeamCmsPage() {
     }
   }
 
+  const upload = async (file: File | undefined) => {
+    if (!file) return
+    setBusy(true)
+    setMessage(null)
+    try {
+      const result = await uploadLandingImage(file, { sectionKey: 'team', name: form.name || 'team' }, { headers: getActiveAuthHeaders() })
+      setForm((current) => ({ ...current, photoUrl: `/${result.media.reference.replace(/^\//, '')}` }))
+      setMessage({ bad: false, text: tx('Foto terunggah. Tekan simpan.', 'Photo uploaded. Press save.') })
+    } catch (error) {
+      fail(error)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const area = (key: 'shortBioId' | 'shortBioEn' | 'bioId' | 'bioEn' | 'quoteId' | 'quoteEn', label: string, rows: number) => (
+    <label className="block text-xs font-semibold text-slate-700">
+      {label}
+      <textarea className={field} maxLength={TEAM_TEXT_LIMITS[key]} onChange={(event) => setForm((current) => ({ ...current, [key]: event.target.value }))} rows={rows} value={form[key]} />
+    </label>
+  )
+
   const text = (key: 'name' | 'roleId' | 'roleEn' | 'photoUrl' | 'sortOrder', label: string, type = 'text') => (
     <label className="block text-xs font-semibold text-slate-700">
       {label}
@@ -75,8 +100,8 @@ export function TeamCmsPage() {
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-2xl font-bold text-slate-900" data-route-heading tabIndex={-1}>{tx('Tim di Halaman Praktisi', 'Team on the Practitioners page')}</h1>
-        <p className="mt-1 text-sm text-slate-600">{tx('Bagian tim baru tampil di situs setelah ada nama yang ditampilkan.', 'A team section appears on the site once it has a name that is shown.')}</p>
+        <h1 className="text-2xl font-bold text-slate-900" data-route-heading tabIndex={-1}>{tx('Tim kami', 'Our Teams')}</h1>
+        <p className="mt-1 text-sm text-slate-600">{tx('Setiap tim punya halaman sendiri (/teams/...). Profil psikolog diatur di menu Psikolog.', 'Each team has its own page (/teams/...). Psychologist profiles are managed in the Psychologists menu.')}</p>
       </header>
 
       {message && (
@@ -89,13 +114,23 @@ export function TeamCmsPage() {
         <label className="block text-xs font-semibold text-slate-700">
           {tx('Tim', 'Team')}
           <select className={field} onChange={(event) => setForm((current) => ({ ...current, team: event.target.value as TeamGroup }))} value={form.team}>
-            {TEAM_GROUPS.map((group) => <option key={group} value={group}>{TEAM_GROUP_LABELS[group][lang]}</option>)}
+            {TEAM_GROUPS.filter((group) => group !== 'psych' || form.team === 'psych').map((group) => <option key={group} value={group}>{TEAM_GROUP_LABELS[group][lang]}</option>)}
           </select>
         </label>
         {text('name', tx('Nama', 'Name'))}
         {text('roleId', tx('Jabatan (Indonesia)', 'Role (Indonesian)'))}
         {text('roleEn', tx('Jabatan (English)', 'Role (English)'))}
         {text('photoUrl', tx('Alamat foto (boleh kosong)', 'Photo address (may be empty)'))}
+        <label className="block text-xs font-semibold text-slate-700">
+          {tx('Unggah foto (JPG, PNG, WebP, maks. 5 MB)', 'Upload photo (JPG, PNG, WebP, 5 MB at most)')}
+          <input accept="image/jpeg,image/png,image/webp" className={field} disabled={busy} onChange={(event) => { void upload(event.target.files?.[0]); event.target.value = '' }} type="file" />
+        </label>
+        {area('shortBioId', tx('Bio singkat (Indonesia)', 'Short bio (Indonesian)'), 2)}
+        {area('shortBioEn', tx('Bio singkat (English)', 'Short bio (English)'), 2)}
+        {area('bioId', tx('Bio lengkap (Indonesia)', 'Full bio (Indonesian)'), 5)}
+        {area('bioEn', tx('Bio lengkap (English)', 'Full bio (English)'), 5)}
+        {area('quoteId', tx('Kutipan pribadi (Indonesia)', 'Personal quote (Indonesian)'), 2)}
+        {area('quoteEn', tx('Kutipan pribadi (English)', 'Personal quote (English)'), 2)}
         {text('sortOrder', tx('Urutan', 'Order'), 'number')}
         <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-slate-700">
           <input checked={form.visible} className="size-4" onChange={(event) => setForm((current) => ({ ...current, visible: event.target.checked }))} type="checkbox" />
@@ -128,7 +163,7 @@ export function TeamCmsPage() {
                     className="cursor-pointer text-sm font-semibold text-slate-700 underline"
                     onClick={() => {
                       setEditing(member.id)
-                      setForm({ team: member.team, name: member.name, roleId: member.roleId, roleEn: member.roleEn, photoUrl: member.photoUrl ?? '', sortOrder: String(member.sortOrder), visible: member.visible })
+                      setForm({ team: member.team, name: member.name, roleId: member.roleId, roleEn: member.roleEn, shortBioId: member.shortBioId ?? '', shortBioEn: member.shortBioEn ?? '', bioId: member.bioId ?? '', bioEn: member.bioEn ?? '', quoteId: member.quoteId ?? '', quoteEn: member.quoteEn ?? '', photoUrl: member.photoUrl ?? '', sortOrder: String(member.sortOrder), visible: member.visible })
                       setMessage(null)
                     }}
                     type="button"

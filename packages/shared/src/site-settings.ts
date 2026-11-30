@@ -8,7 +8,7 @@
 import { FEATURED_CARD_ICONS, type FeaturedCardIcon } from './featured-product'
 import { DEFAULT_GIFT, validateGift, type GiftSettings } from './gift'
 import { normalizeLinkUrl } from './link-url'
-import { DEFAULT_HEADER_FOOTER, validateHeaderFooter, type HeaderFooterSettings } from './site-header-footer'
+import { DEFAULT_HEADER_FOOTER, upgradeLegacyMenu, validateHeaderFooter, type HeaderFooterSettings } from './site-header-footer'
 
 export { normalizeLinkUrl }
 
@@ -59,6 +59,8 @@ export const CAT_PAGES = [
   { path: '/', labelId: 'Beranda', labelEn: 'Home' },
   { path: '/our-services', labelId: 'Layanan kami', labelEn: 'Our services' },
   { path: '/psychologists', labelId: 'Psikolog (daftar dan profil)', labelEn: 'Psychologists (list and profiles)' },
+  { path: '/teams', labelId: 'Tim kami (selain psikolog)', labelEn: 'Our teams (other than psychologists)' },
+  { path: '/laboratory', labelId: 'Laboratorium', labelEn: 'Laboratory' },
   { path: '/articles', labelId: 'Artikel (daftar dan isi artikel)', labelEn: 'Articles (list and article pages)' },
   { path: '/sci-brief', labelId: 'Sci-Brief (daftar dan edisi)', labelEn: 'Sci-Brief (list and issues)' },
 ] as const
@@ -232,7 +234,7 @@ const mergeGift = (stored: unknown): GiftSettings => {
 const mergeHeaderFooter = (stored: unknown): HeaderFooterSettings => {
   if (!stored) return DEFAULT_HEADER_FOOTER
   const checked = validateHeaderFooter(stored)
-  return checked.ok ? checked.value : DEFAULT_HEADER_FOOTER
+  return checked.ok ? upgradeLegacyMenu(checked.value) : DEFAULT_HEADER_FOOTER
 }
 
 /** Fills anything missing/invalid in stored settings with the defaults, so the site never breaks. */

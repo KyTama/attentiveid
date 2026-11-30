@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
+import { ArticleExtras } from '../components/articles/ArticleExtras'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 import {
@@ -426,6 +427,8 @@ export function ArticleDetailPage() {
               </div>
             </div>
           </div>
+
+          <ArticleExtras fallback={scholarArticle} locale={currentLang} slug={slug ?? ''} title={title} />
 
           {/* Abstract / Summary Card */}
           <div className="p-6 bg-[#eee5d8] rounded-2xl border border-secondary/15 space-y-2">

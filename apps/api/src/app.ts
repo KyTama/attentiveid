@@ -5,6 +5,9 @@ import { createPublicContentRoutes, type PublicContentDependencies } from './rou
 import { createAuthRoutes, type AuthDependencies } from './routes/auth';
 import { createArticleRoutes } from './routes/articles';
 import { createLandingCmsRoutes } from './routes/landing-cms';
+import { createArticleExtrasRoutes, createArticleExtrasStore, type ArticleExtrasStore } from './routes/article-extras.routes';
+import { createLabRoutes } from './routes/lab.routes';
+import { createLabRepository, type LabRepository } from './repositories/lab.repository';
 import { createLandingHistoryRoutes } from './routes/landing-history.routes';
 import type { LandingHistory } from './services/landing-history';
 import { createPsychologistsCmsRoutes } from './routes/psychologists-cms';
@@ -56,6 +59,9 @@ export type AppDependencies = PublicContentDependencies & Partial<AuthDependenci
     articlesRepository?: any;
     landingContentRepository?: any;
     contentTransitions?: any;
+    articleExtrasStore?: ArticleExtrasStore;
+    labRepository?: LabRepository;
+    scientistEmail?: string;
     landingHistory?: LandingHistory;
     db?: any;
     reviewImportsRepository?: ReviewImportsRepository;
@@ -275,6 +281,21 @@ export const createApp = (dependencies: AppDependencies) => {
                 emailMessagesRepository: dependencies.emailMessagesRepository || createEmailMessagesRepository(dependencies.db),
                 // Without settings: sending is off, and the random secret accepts no link.
                 bulk: dependencies.emailBulk || { enabled: false, secret: crypto.randomUUID(), siteOrigin: dependencies.frontendOrigin, replyTo: '' },
+            }))
+            .use(createArticleExtrasRoutes({
+                tokenService: dependencies.tokenService,
+                userRepository: dependencies.userRepository,
+                store: dependencies.articleExtrasStore || createArticleExtrasStore(dependencies.db),
+                mailer: dependencies.mailer,
+                requestEmail: dependencies.scientistEmail || 'hafizul.haykal@gmail.com',
+            }))
+            .use(createLabRoutes({
+                tokenService: dependencies.tokenService,
+                userRepository: dependencies.userRepository,
+                repository: dependencies.labRepository || createLabRepository(dependencies.db),
+                mailer: dependencies.mailer,
+                notifyEmail: dependencies.alertEmail || 'contact@attentiveid.com',
+                secret: dependencies.paymentSecret || crypto.randomUUID(),
             }))
             .use(createPrayersRoutes({
                 tokenService: dependencies.tokenService,
