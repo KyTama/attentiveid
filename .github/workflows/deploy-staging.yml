@@ -26,7 +26,8 @@ jobs:
       github.event.workflow_run.head_branch == 'master'
     environment: staging
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # A slow download from the image registry must not cut a deployment off half way.
+    timeout-minutes: 60
     env:
       BUILD_RUN_ID: ${{ github.event.workflow_run.id }}
       RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}

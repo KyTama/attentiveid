@@ -25,7 +25,8 @@ jobs:
   promote:
     environment: production
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # A slow download from the image registry must not cut a deployment off half way.
+    timeout-minutes: 60
     env:
       STAGING_RUN_ID: ${{ inputs.staging_run_id }}
       RELEASE_SHA: ${{ inputs.commit_sha }}
