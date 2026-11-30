@@ -11,6 +11,10 @@ if (!git.success) throw new Error(`git log failed: ${git.stderr.toString()}`)
 
 const MAX_DETAIL = 600
 
+// Plain descriptions written afterwards, by commit id, for releases whose commit message said little.
+const notes: Record<string, string> = await Bun.file(join(import.meta.dir, 'update-notes.json')).json()
+const noteFor = (id: string) => Object.entries(notes).find(([commit]) => id.startsWith(commit) || commit.startsWith(id))?.[1]
+
 /** The first paragraphs of the commit message, without trailers or tool footers. */
 const detailOf = (body: string) => {
   const text = body
@@ -29,7 +33,7 @@ const entries = git.stdout
   .filter(Boolean)
   .map((record) => {
     const [id, at, author, title, body = ''] = record.split('\x1f')
-    return { id, at, author, title, detail: detailOf(body) }
+    return { id, at, author, title, detail: detailOf(noteFor(id!) ?? body) }
   })
 
 await Bun.write(output, `${JSON.stringify(entries, null, 1)}\n`)

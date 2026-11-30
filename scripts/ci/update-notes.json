@@ -1,0 +1,10 @@
+{
+  "568c16a": "Bug and suggestion reports have their own dashboard (status, chart, notes, who works on it) and a copy in Google Sheets. Sign-in no longer drops after 15 minutes. Homepage slides can be edited part by part. All testimonials can be managed. English psychologist notes for MHCU. New E-mail menu: contacts, Excel import and export, bulk send and conversations.",
+  "592fa94": "With the portal set to English, the Team and Testimonials pages, the review inbox and the Settings menu are now in English too.",
+  "d0db446": "Your chosen sign-out time is kept after signing in again (it fell back to 15 minutes). On bug reports, Take it / Release replaces the list of names.",
+  "3981f95": "E-mail conversations work both ways: reply from the portal, and answers from recipients appear in the chat.",
+  "897abaf": "Website editor: add more highlight slides, up to ten. A new slide starts hidden; added slides can be removed.",
+  "87353b0": "In highlight slide descriptions, **words** now show in bold and line breaks are kept, instead of printing the stars.",
+  "c3172a5": "Website editor: see earlier published highlight slides, restore one, or schedule a highlight to go live at a chosen date and time.",
+  "0377863": "Service links and their previews follow the services catalog. New pages: Our Teams (scientists, counselors, operations, advisors) and Laboratory (projects and an idea board). Find your fit asks six questions and suggests psychologists. Articles show publication details and have a request form to the scientist. The slide picture can fill its box, and dark-mode buttons are readable. The open-in-new-tab button on Our Services is gone."
+}
