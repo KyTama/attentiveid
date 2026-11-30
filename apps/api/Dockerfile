@@ -27,18 +27,20 @@ ENV PORT=3000
 ENV MIGRATIONS_DIR=/app/apps/api/drizzle
 ENV MEDIA_DIR=/app/apps/api/uploads/media
 
+# Headless Chromium prints the released reports to PDF (the same engine as Print / Save as PDF, so the layout is identical).
+# Liberation fonts are the metric-compatible stand-in for Arial in the report text.
+# This stays ABOVE the app's files: it is by far the biggest layer (about 300 MB), and as long as nothing before it changes
+# the build cache hands out the very same layer, so the server does not download it again at every release.
+RUN apk add --no-cache chromium font-liberation
+ENV CHROMIUM_PATH=/usr/bin/chromium-browser
+
+
 RUN mkdir -p /app/apps/api/uploads/media/psychologists /app/apps/api/uploads/media/landing && \
     chown -R bun:bun /app/apps/api/uploads
 
 COPY --from=build --chown=bun:bun /app/apps/api/dist ./dist
 COPY --from=build --chown=bun:bun /app/apps/api/drizzle ./drizzle
 COPY --from=build --chown=bun:bun /app/apps/web/public/media ./uploads/media
-
-# Headless Chromium prints the released reports to PDF (the same engine as Print / Save as PDF, so the layout is identical).
-# Liberation fonts are the metric-compatible stand-in for Arial in the report text.
-USER root
-RUN apk add --no-cache chromium font-liberation
-ENV CHROMIUM_PATH=/usr/bin/chromium-browser
 
 USER bun
 EXPOSE 3000

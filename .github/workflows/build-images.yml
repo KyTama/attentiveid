@@ -56,6 +56,9 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ghcr.io/kytama/attentiveid-web:${{ github.sha }}
+          # Unchanged layers keep their identity between releases, so the server only downloads what really changed.
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
       - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
         with:
           subject-name: ghcr.io/kytama/attentiveid-web
@@ -71,6 +74,9 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ghcr.io/kytama/attentiveid-api:${{ github.sha }}
+          # Unchanged layers keep their identity between releases, so the server only downloads what really changed.
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
       - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
         with:
           subject-name: ghcr.io/kytama/attentiveid-api
