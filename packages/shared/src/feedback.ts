@@ -152,4 +152,49 @@ export interface UpdateLogEntry {
   title: string
   /** Short description; may be empty. */
   detail: string
+  /** 'manual' entries are typed in the portal; the others come from the releases. */
+  source?: 'release' | 'manual'
+  /** Who last changed a release's text in the portal, if anyone did. */
+  editedBy?: string
+}
+
+/** What a person typed or changed in the portal. `commitId` is set when it belongs to a release. */
+export interface UpdateLogEdit {
+  id: string
+  commitId: string | null
+  at: string
+  /** null keeps the release's own text. */
+  title: string | null
+  detail: string | null
+  removed: boolean
+  updatedBy: string
+}
+
+export const UPDATE_TITLE_MIN = 3
+export const UPDATE_TITLE_MAX = 200
+export const UPDATE_DETAIL_MAX = 2000
+
+/** The history as shown: releases with the portal's changes applied, plus the entries typed by hand. Newest first. */
+export function mergeUpdateLog(releases: UpdateLogEntry[], edits: UpdateLogEdit[]): { entries: UpdateLogEntry[]; removed: UpdateLogEntry[] } {
+  const entries: UpdateLogEntry[] = []
+  const removed: UpdateLogEntry[] = []
+  for (const release of releases) {
+    // Short commit ids can grow by a letter as the history grows, so either one may be the start of the other.
+    const change = edits.find((edit) => edit.commitId && (release.id.startsWith(edit.commitId) || edit.commitId.startsWith(release.id)))
+    const entry: UpdateLogEntry = {
+      ...release,
+      source: 'release',
+      title: change?.title ?? release.title,
+      detail: change?.detail ?? release.detail,
+      ...(change && (change.title !== null || change.detail !== null) ? { editedBy: change.updatedBy } : {}),
+    }
+    ;(change?.removed ? removed : entries).push(entry)
+  }
+  for (const edit of edits) {
+    if (edit.commitId) continue
+    const entry: UpdateLogEntry = { id: edit.id, at: edit.at, author: edit.updatedBy, title: edit.title ?? '', detail: edit.detail ?? '', source: 'manual' }
+    ;(edit.removed ? removed : entries).push(entry)
+  }
+  const newestFirst = (a: UpdateLogEntry, b: UpdateLogEntry) => Date.parse(b.at) - Date.parse(a.at)
+  return { entries: entries.sort(newestFirst), removed: removed.sort(newestFirst) }
 }
