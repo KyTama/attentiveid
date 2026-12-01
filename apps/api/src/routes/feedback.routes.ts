@@ -1,7 +1,7 @@
 import { Elysia } from 'elysia';
 import {
     FEEDBACK_KINDS, FEEDBACK_NOTE_MAX, FEEDBACK_STATUSES, feedbackFilesProblem, guessFeedbackKind, validateFeedback,
-    type FeedbackKind, type FeedbackStatus, type UpdateLogEntry
+    type FeedbackKind, type FeedbackStatus
 } from '@attentiveid/shared';
 import { createRoleGuardPlugin } from '../security/role-guard';
 import { isOwnerUser } from '../security/owner';
@@ -11,8 +11,6 @@ import type { AuthTokenService, AuthUserRepository } from './auth';
 import type { FeedbackChange, FeedbackEventInput, FeedbackRepository } from '../repositories/feedback.repository';
 import type { DriveRequests } from '../services/drive-reports';
 import { copyReportToDrive, readUploads } from '../services/feedback-files';
-// Written by scripts/ci/write-update-log.ts when the images are built; empty in a local checkout.
-import builtUpdateLog from '../data/update-log.json';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -20,7 +18,6 @@ export interface FeedbackRoutesDependencies {
     tokenService: Pick<AuthTokenService, 'verifyAccessToken'>;
     userRepository: Pick<AuthUserRepository, 'findById'>;
     feedbackRepository: FeedbackRepository;
-    updateLog?: UpdateLogEntry[];
     /** Copies each report and its files into Drive (optional; without it they stay in the database). */
     driveRequests?: DriveRequests;
     /** The Google Sheet mirror (optional). */
@@ -233,9 +230,5 @@ export const createFeedbackRoutes = (dependencies: FeedbackRoutesDependencies) =
             if (!UUID.test(params.id) || !(await repository.delete(params.id))) return notFound(set);
             syncSheet();
             return { status: 'success' };
-        }, { requireRole: 'admin', detail: { tags: ['Feedback'], summary: 'Delete a report (owner account only)' } })
-        .get('/api/admin/update-log', async ({ set }: any) => {
-            set.headers['cache-control'] = 'no-store';
-            return { status: 'success', data: dependencies.updateLog ?? (builtUpdateLog as UpdateLogEntry[]) };
-        }, { requireRole: 'admin', detail: { tags: ['Update log'], summary: 'History of website updates' } });
+        }, { requireRole: 'admin', detail: { tags: ['Feedback'], summary: 'Delete a report (owner account only)' } });
 };

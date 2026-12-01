@@ -1269,6 +1269,20 @@ export const emailMessages = pgTable('email_messages', {
     check('email_messages_direction_valid', sql`${table.direction} in ('in', 'out')`)
 ]);
 
+// Update history: entries typed in the portal, and changes to the entries that come from releases (commit_id).
+export const updateLogEdits = pgTable('update_log_edits', {
+    id: uuid('id').defaultRandom().primaryKey(),
+    commitId: text('commit_id'),
+    at: timestamp('at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    title: text('title'),
+    detail: text('detail'),
+    removed: boolean('removed').default(false).notNull(),
+    updatedBy: text('updated_by').default('').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull()
+}, (table) => [
+    uniqueIndex('update_log_edits_commit_idx').on(table.commitId)
+]);
+
 // People who must not get bulk e-mail. Kept even if the contact is removed, so an import cannot subscribe them again.
 export const emailSuppressions = pgTable('email_suppressions', {
     email: text('email').primaryKey(),

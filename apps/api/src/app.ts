@@ -17,6 +17,8 @@ import { createUsersManagementRoutes } from './routes/users-management.routes';
 import { createFreeSessionRoutes } from './routes/free-session.routes';
 import { createPrayersRoutes } from './routes/prayers.routes';
 import { createFeedbackRoutes } from './routes/feedback.routes';
+import { createUpdateLogRoutes } from './routes/update-log.routes';
+import { createUpdateLogRepository, type UpdateLogRepository } from './repositories/update-log.repository';
 import { createEmailContactsRoutes } from './routes/email-contacts.routes';
 import { createEmailCampaignsRoutes, type EmailBulkSettings } from './routes/email-campaigns.routes';
 import { createEmailCampaignsRepository, type EmailCampaignsRepository } from './repositories/email-campaigns.repository';
@@ -69,6 +71,7 @@ export type AppDependencies = PublicContentDependencies & Partial<AuthDependenci
     freeSessionRepository?: FreeSessionRepository;
     prayersRepository?: PrayersRepository;
     feedbackRepository?: FeedbackRepository;
+    updateLogRepository?: UpdateLogRepository;
     feedbackSheet?: FeedbackSheet;
     emailContactsRepository?: EmailContactsRepository;
     emailCampaignsRepository?: EmailCampaignsRepository;
@@ -260,6 +263,11 @@ export const createApp = (dependencies: AppDependencies) => {
                 mailer: dependencies.mailer,
                 alertEmail: dependencies.alertEmail,
                 siteOrigin: dependencies.frontendOrigin,
+            }))
+            .use(createUpdateLogRoutes({
+                tokenService: dependencies.tokenService,
+                userRepository: dependencies.userRepository,
+                repository: dependencies.updateLogRepository || createUpdateLogRepository(dependencies.db)
             }))
             .use(createFeedbackRoutes({
                 tokenService: dependencies.tokenService,

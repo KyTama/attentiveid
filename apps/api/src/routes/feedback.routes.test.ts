@@ -66,8 +66,7 @@ const make = () => {
         sheet: { sync: async () => { synced += 1; }, url: () => 'https://docs.google.com/spreadsheets/d/x' },
         tokenService,
         userRepository: { findById: async (id: string) => users.get(id) ?? null },
-        feedbackRepository: repository,
-        updateLog: [{ id: 'abc', at: '2026-11-25T00:00:00Z', author: 'A', title: 'T', detail: '' }]
+        feedbackRepository: repository
     }));
     const call = (method: string, path: string, headers: Record<string, string> = {}, body?: unknown) =>
         app.handle(new Request(`http://localhost${path}`, {
@@ -195,12 +194,5 @@ describe('feedback', () => {
         await call('POST', '/api/public/feedback', {}, { ...good, message: 'Tolong tambahkan tombol kembali ke atas.' });
         expect(created[0].kind).toBe('suggestion');
         expect(events[1]).toEqual({ actor: '', action: 'auto_kind', detail: 'bug > suggestion' });
-    });
-
-    it('serves the update history to signed-in admins only', async () => {
-        const { call } = make();
-        expect((await call('GET', '/api/admin/update-log')).status).toBe(401);
-        const response = await call('GET', '/api/admin/update-log', bearer(admin));
-        expect(((await response.json()) as { data: Array<{ title: string }> }).data[0].title).toBe('T');
     });
 });

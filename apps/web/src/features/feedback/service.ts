@@ -57,4 +57,12 @@ export const copyFeedbackToDrive = async (id: string) =>
 
 export const deleteFeedback = (id: string) => request(`/api/admin/feedback/${id}`, { method: 'DELETE' })
 
-export const listUpdateLog = async () => (await request<{ data: UpdateLogEntry[] }>('/api/admin/update-log')).data
+export const listUpdateLog = () => request<{ data: UpdateLogEntry[]; removed?: UpdateLogEntry[]; canEdit?: boolean }>('/api/admin/update-log')
+
+/** Without an id a new entry is added; with one, that entry's text is changed. */
+export const saveUpdateEntry = (entry: { title: string; detail: string; at?: string }, id?: string) =>
+  request(id ? `/api/admin/update-log/${id}` : '/api/admin/update-log', { method: id ? 'PUT' : 'POST', body: JSON.stringify(entry) })
+
+export const removeUpdateEntry = (id: string) => request(`/api/admin/update-log/${id}`, { method: 'DELETE' })
+
+export const restoreUpdateEntry = (id: string) => request(`/api/admin/update-log/${id}/restore`, { method: 'POST' })
