@@ -294,4 +294,73 @@ describe('Landing & Testimonials CMS Page Components', () => {
       expect(hero?.slideItems?.[2]?.steps).toEqual([])
     })
   })
+
+  it('LandingCmsPage allows reordering hero slides and changing slide icons and persists them on Save Draft', async () => {
+    let savedDraftBody: {
+      sections: Array<{
+        key: string
+        slideItems?: Array<{ id: string; detailIcon?: string; pillIcon?: string }>
+      }>
+    } | null = null
+
+    const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (url.endsWith('/api/auth/refresh')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ status: 'success', accessToken: 'valid.jwt.token', user: adminUser }),
+        })
+      }
+      if (url.endsWith('/api/admin/landing/draft') && init?.method === 'PUT') {
+        savedDraftBody = JSON.parse(String(init.body))
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ status: 'success', revision: { content: savedDraftBody } }),
+        })
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ status: 'success', content: validLandingContent }),
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <MemoryRouter initialEntries={['/dashboard/landing']}>
+        <AuthProvider>
+          <AppRoutes />
+        </AuthProvider>
+      </MemoryRouter>
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Landing Content Editor')).toBeDefined()
+    })
+
+    // Open the searchable visual icon picker, search "waktu", and choose "Jam / Durasi" (clock)
+    const iconTrigger = screen.getByRole('button', { name: 'Ikon baris info slide 1' })
+    expect(iconTrigger.textContent).toContain('Pin Lokasi')
+    fireEvent.click(iconTrigger)
+    const searchInput = screen.getByPlaceholderText(/Cari ikon/i)
+    fireEvent.change(searchInput, { target: { value: 'waktu' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Jam / Durasi' }))
+    expect(iconTrigger.textContent).toContain('Jam / Durasi')
+    expect(screen.getByTestId('hero-detail-icon').getAttribute('data-icon')).toBe('clock')
+
+    // Move Slide 1 to the right (now Slide 2)
+    fireEvent.click(screen.getByRole('button', { name: 'Geser slide ke kanan' }))
+
+    fireEvent.click(screen.getByText('Simpan Draft'))
+    await waitFor(() => {
+      expect(savedDraftBody).not.toBeNull()
+      const hero = savedDraftBody?.sections.find((s) => s.key === 'hero')
+      expect(hero?.slideItems?.map((item) => item.id)).toEqual([
+        'hero-slide-2',
+        'hero-slide-1',
+        'hero-slide-3',
+        'hero-slide-4',
+        'hero-slide-5',
+      ])
+      expect(hero?.slideItems?.[1]?.detailIcon).toBe('clock')
+    })
+  })
 })

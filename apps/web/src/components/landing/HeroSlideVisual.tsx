@@ -1,7 +1,7 @@
-import { Sparkles } from 'lucide-react'
 import { motion } from 'framer-motion'
 import { useHeroPsychologist } from '@/features/psychologists/use-hero-psychologist'
 import type { ResolvedHeroSlide } from '@/features/content/hero-slides'
+import { HERO_SLIDE_ICON_COMPONENTS } from '@/features/content/hero-slide-icons'
 
 const CONTENT_EASE = [0.2, 0.7, 0.2, 1] as const
 
@@ -24,6 +24,7 @@ export function HeroSlideVisual({
   const words = (key: string) => slide.texts[key] ?? ''
   const pic = (key: string) => slide.images[key] ?? ''
   const lines = (key: string) => words(key).split('\n').filter(Boolean)
+  const PillIcon = slide.pillIcon !== 'none' ? HERO_SLIDE_ICON_COMPONENTS[slide.pillIcon] : null
   const containerClass = compact
     ? `relative h-[260px] w-full overflow-hidden rounded-tl-[110px] ${useWarmBackdrop ? 'bg-[#F6F0E6]' : 'bg-[#ECE3D4]'}`
     : `relative h-[340px] sm:h-[400px] lg:h-[640px] w-full overflow-hidden rounded-tl-[120px] lg:rounded-tl-[200px] ${useWarmBackdrop ? 'bg-[#F6F0E6]' : 'bg-[#ECE3D4]'}`
@@ -222,9 +223,15 @@ export function HeroSlideVisual({
               : 'top-4 right-4 sm:top-[26px] sm:right-[28px] px-3.5 py-2 text-xs'
           }`}
         >
-          <span className="grid size-[22px] place-items-center rounded-full bg-[#E2AE52] text-[#14284B]">
-            <Sparkles size={12} />
-          </span>
+          {PillIcon && (
+            <span
+              className="grid size-[22px] place-items-center rounded-full bg-[#E2AE52] text-[#14284B]"
+              data-testid="hero-pill-icon"
+              data-icon={slide.pillIcon}
+            >
+              <PillIcon size={12} aria-hidden="true" />
+            </span>
+          )}
           <span>{words('pillText')}</span>
         </div>}
       </div>
@@ -340,9 +347,15 @@ export function HeroSlideVisual({
 
         {/* Bottom-right pill */}
         {show('pill') && <div className="hidden sm:inline-flex absolute right-[30px] bottom-[30px] z-[6] items-center gap-2 rounded-full bg-white/92 backdrop-blur-md px-3.5 py-2 text-xs font-bold text-[#14284B] shadow-[0_8px_20px_rgba(20,40,75,0.12)]">
-          <span className="grid size-[22px] place-items-center rounded-full bg-[#E2AE52] text-[#14284B]">
-            <Sparkles size={12} />
-          </span>
+          {PillIcon && (
+            <span
+              className="grid size-[22px] place-items-center rounded-full bg-[#E2AE52] text-[#14284B]"
+              data-testid="hero-pill-icon"
+              data-icon={slide.pillIcon}
+            >
+              <PillIcon size={12} aria-hidden="true" />
+            </span>
+          )}
           <span>{words('pillText')}</span>
         </div>}
       </div>
@@ -438,9 +451,15 @@ export function HeroSlideVisual({
             compact ? 'right-3 bottom-3 px-2.5 py-1 text-[10px]' : 'right-6 bottom-6 px-3.5 py-2 text-xs'
           }`}
         >
-          <span className="grid size-[22px] place-items-center rounded-full bg-[#E2AE52] text-[#14284B]">
-            <Sparkles size={12} />
-          </span>
+          {PillIcon && (
+            <span
+              className="grid size-[22px] place-items-center rounded-full bg-[#E2AE52] text-[#14284B]"
+              data-testid="hero-pill-icon"
+              data-icon={slide.pillIcon}
+            >
+              <PillIcon size={12} aria-hidden="true" />
+            </span>
+          )}
           <span>{words('pillText')}</span>
         </div>}
       </div>

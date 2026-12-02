@@ -105,6 +105,124 @@ export const HeroElementOverrideSchema = Type.Object({
 /** The five built-in highlight slides, plus any that staff add. */
 export const HERO_SLIDES_MAX = 10
 
+export const HERO_SLIDE_ICONS = [
+  'none',
+  'map-pin',
+  'paw-print',
+  'clock',
+  'timer',
+  'clipboard-check',
+  'list-checks',
+  'file-text',
+  'sparkles',
+  'calendar',
+  'shield-check',
+  'lock',
+  'heart',
+  'heart-handshake',
+  'smile',
+  'brain',
+  'lightbulb',
+  'sun',
+  'moon',
+  'leaf',
+  'flower-2',
+  'coffee',
+  'home',
+  'building-2',
+  'cat',
+  'dog',
+  'star',
+  'award',
+  'graduation-cap',
+  'book-open',
+  'compass',
+  'target',
+  'zap',
+  'flame',
+  'info',
+  'help-circle',
+  'check-circle',
+  'badge-check',
+  'thumbs-up',
+  'gift',
+  'ticket',
+  'tag',
+  'megaphone',
+  'bell',
+  'users',
+  'user-check',
+  'message-circle',
+  'phone',
+  'mail',
+  'video',
+  'globe',
+  'link-2',
+  'trending-up',
+  'bar-chart-3',
+  'layers',
+  'bookmark',
+] as const
+
+export const HeroSlideIconSchema = Type.Union([
+  Type.Literal('none'),
+  Type.Literal('map-pin'),
+  Type.Literal('paw-print'),
+  Type.Literal('clock'),
+  Type.Literal('timer'),
+  Type.Literal('clipboard-check'),
+  Type.Literal('list-checks'),
+  Type.Literal('file-text'),
+  Type.Literal('sparkles'),
+  Type.Literal('calendar'),
+  Type.Literal('shield-check'),
+  Type.Literal('lock'),
+  Type.Literal('heart'),
+  Type.Literal('heart-handshake'),
+  Type.Literal('smile'),
+  Type.Literal('brain'),
+  Type.Literal('lightbulb'),
+  Type.Literal('sun'),
+  Type.Literal('moon'),
+  Type.Literal('leaf'),
+  Type.Literal('flower-2'),
+  Type.Literal('coffee'),
+  Type.Literal('home'),
+  Type.Literal('building-2'),
+  Type.Literal('cat'),
+  Type.Literal('dog'),
+  Type.Literal('star'),
+  Type.Literal('award'),
+  Type.Literal('graduation-cap'),
+  Type.Literal('book-open'),
+  Type.Literal('compass'),
+  Type.Literal('target'),
+  Type.Literal('zap'),
+  Type.Literal('flame'),
+  Type.Literal('info'),
+  Type.Literal('help-circle'),
+  Type.Literal('check-circle'),
+  Type.Literal('badge-check'),
+  Type.Literal('thumbs-up'),
+  Type.Literal('gift'),
+  Type.Literal('ticket'),
+  Type.Literal('tag'),
+  Type.Literal('megaphone'),
+  Type.Literal('bell'),
+  Type.Literal('users'),
+  Type.Literal('user-check'),
+  Type.Literal('message-circle'),
+  Type.Literal('phone'),
+  Type.Literal('mail'),
+  Type.Literal('video'),
+  Type.Literal('globe'),
+  Type.Literal('link-2'),
+  Type.Literal('trending-up'),
+  Type.Literal('bar-chart-3'),
+  Type.Literal('layers'),
+  Type.Literal('bookmark'),
+])
+
 export const HeroSlideItemSchema = Type.Object({
   id: IdentifierSchema,
   visible: Type.Optional(Type.Boolean()),
@@ -115,6 +233,8 @@ export const HeroSlideItemSchema = Type.Object({
   description: LocalizedTextSchema,
   location: Type.Optional(LocalizedTextSchema),
   note: Type.Optional(LocalizedTextSchema),
+  detailIcon: Type.Optional(HeroSlideIconSchema),
+  pillIcon: Type.Optional(HeroSlideIconSchema),
   steps: Type.Optional(Type.Array(LocalizedTextSchema, { minItems: 0, maxItems: 5 })),
   chips: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 80 }), { minItems: 0, maxItems: 6 })),
   primaryCta: LocalizedTextSchema,
@@ -666,6 +786,13 @@ const normalizeHeroSlideItems = (slideList: unknown): HeroSlideItem[] | undefine
         .filter((chip) => chip.length > 0)
       : undefined
 
+    const detailIcon = typeof slide.detailIcon === 'string' && (HERO_SLIDE_ICONS as readonly string[]).includes(slide.detailIcon)
+      ? slide.detailIcon as HeroSlideIcon
+      : undefined
+    const pillIcon = typeof slide.pillIcon === 'string' && (HERO_SLIDE_ICONS as readonly string[]).includes(slide.pillIcon)
+      ? slide.pillIcon as HeroSlideIcon
+      : undefined
+
     return {
       id: sanitizeCmsIdentifier(slide.id, 'hero-slide', index, usedIds),
       ...(typeof slide.visible === 'boolean' ? { visible: slide.visible } : {}),
@@ -676,6 +803,8 @@ const normalizeHeroSlideItems = (slideList: unknown): HeroSlideItem[] | undefine
       description: normalizeLocalizedPair(slide.description, true),
       ...(location !== undefined ? { location } : {}),
       ...(note !== undefined ? { note } : {}),
+      ...(detailIcon !== undefined ? { detailIcon } : {}),
+      ...(pillIcon !== undefined ? { pillIcon } : {}),
       ...(steps !== undefined ? { steps } : {}),
       ...(chips !== undefined ? { chips } : {}),
       primaryCta: normalizeLocalizedPair(slide.primaryCta, true),
@@ -1123,6 +1252,7 @@ export type CreateUserMutation = Static<typeof CreateUserMutationSchema>
 export type LoginCredentials = Static<typeof LoginCredentialsSchema>
 
 export type HeroSlideLayout = Static<typeof HeroSlideLayoutSchema>
+export type HeroSlideIcon = Static<typeof HeroSlideIconSchema>
 export type HeroSlideItem = Static<typeof HeroSlideItemSchema>
 export type HeroCampaignTheme = Static<typeof HeroCampaignThemeSchema>
 export type HeroCampaignIcon = Static<typeof HeroCampaignIconSchema>

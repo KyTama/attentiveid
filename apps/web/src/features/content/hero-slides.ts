@@ -1,10 +1,12 @@
 import {
   HERO_SLIDES_MAX,
+  type HeroSlideIcon,
   type HeroSlideItem,
   type HeroSlideLayout,
   type LandingContentMutation,
 } from '@attentiveid/shared'
 import { HERO_ELEMENTS } from './hero-elements'
+import { getDefaultDetailIcon, getDefaultPillIcon } from './hero-slide-icons'
 
 export type HeroLocale = 'id' | 'en'
 
@@ -19,6 +21,8 @@ export interface ResolvedHeroSlide {
   description: string
   location?: string
   note?: string
+  detailIcon: HeroSlideIcon
+  pillIcon: HeroSlideIcon
   steps?: string[]
   chips?: string[]
   primaryCta: string
@@ -217,18 +221,60 @@ export function newHeroSlide(layout: HeroSlideLayout, existing: readonly HeroSli
   return { ...structuredClone(base), id: `hero-slide-extra-${number}`, layout, visible: false }
 }
 
-/** Merge persisted CMS slideItems onto the canonical 5 v3 slides; slides added by staff follow them. */
+export const DEFAULT_HERO_SLIDE_IDS = new Set(DEFAULT_HERO_SLIDES.map((slide) => slide.id))
+
+export function isBuiltInHeroSlide(slide: { id: string }): boolean {
+  return DEFAULT_HERO_SLIDE_IDS.has(slide.id)
+}
+
+/** Move a slide from `fromIndex` to `toIndex`, returning a new array without mutating the input. */
+export function reorderHeroSlideItems(
+  slides: readonly HeroSlideItem[],
+  fromIndex: number,
+  toIndex: number
+): HeroSlideItem[] {
+  if (
+    fromIndex === toIndex ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= slides.length ||
+    toIndex >= slides.length
+  ) {
+    return [...slides]
+  }
+  const next = [...slides]
+  const [moved] = next.splice(fromIndex, 1)
+  next.splice(toIndex, 0, moved)
+  return next
+}
+
+/** Merge persisted CMS slideItems onto the canonical 5 v3 slides; preserves staff reordering and added slides. */
 export function buildMergedHeroSlideItems(
   heroSection?: Partial<Extract<LandingContentMutation['sections'][number], { key: 'hero' }>> | null
 ): HeroSlideItem[] {
   const customSlides = heroSection?.slideItems
   const count = Math.max(DEFAULT_HERO_SLIDES.length, Math.min(customSlides?.length ?? 0, HERO_SLIDES_MAX))
+  const usedIds = new Set((customSlides ?? []).map((slide) => slide?.id).filter((id): id is string => Boolean(id)))
+  const usedLayouts = new Set(
+    (customSlides ?? []).map((slide) => slide?.layout).filter((layout): layout is HeroSlideLayout => Boolean(layout))
+  )
+  const remainingDefaults = DEFAULT_HERO_SLIDES.filter(
+    (slide) => !usedIds.has(slide.id) && (!slide.layout || !usedLayouts.has(slide.layout))
+  )
+  let nextFallbackDefault = 0
+
   return Array.from({ length: count }, (_, index) => {
     const saved = customSlides?.[index]
-    // An added slide takes its built-in wording and pictures from the slide whose design it uses.
-    const base = DEFAULT_HERO_SLIDES[index]
-      ?? DEFAULT_HERO_SLIDES.find((slide) => slide.layout === saved?.layout)
-      ?? DEFAULT_HERO_SLIDES[0]!
+    // Match persisted slides by id or layout so reordered slides keep their own defaults instead of positional defaults.
+    const base = saved
+      ? (DEFAULT_HERO_SLIDES.find((slide) => slide.id === saved.id)
+        ?? DEFAULT_HERO_SLIDES.find((slide) => slide.layout === saved.layout)
+        ?? DEFAULT_HERO_SLIDES[index]
+        ?? DEFAULT_HERO_SLIDES[0]!)
+      : (remainingDefaults[nextFallbackDefault++]
+        ?? DEFAULT_HERO_SLIDES[index]
+        ?? DEFAULT_HERO_SLIDES[0]!)
+
     const merged: HeroSlideItem = {
       ...structuredClone(base),
       ...(saved ? structuredClone(saved) : {}),
@@ -248,7 +294,7 @@ export function buildMergedHeroSlideItems(
       if (saved?.secondaryCtaUrl === undefined && heroSection.secondaryCtaUrl !== undefined) {
         merged.secondaryCtaUrl = heroSection.secondaryCtaUrl
       }
-      if (!saved?.media && heroSection.media) {
+      if (!saved?.media && heroSection.media && (!saved || saved.id === DEFAULT_HERO_SLIDES[0]?.id)) {
         merged.media = heroSection.media
       }
     }
@@ -268,7 +314,10 @@ export function resolveHeroSlides(
   const merged = buildMergedHeroSlideItems(heroSection)
 
   return merged.map((item, index) => {
-    const layout = item.layout || DEFAULT_HERO_SLIDES[index]?.layout || 'practice'
+    const defaultForItem = DEFAULT_HERO_SLIDES.find((slide) => slide.id === item.id)
+      ?? DEFAULT_HERO_SLIDES.find((slide) => slide.layout === item.layout)
+      ?? DEFAULT_HERO_SLIDES[index]
+    const layout = item.layout || defaultForItem?.layout || 'practice'
     const fallbackMedia = DEFAULT_SLIDE_IMAGES[layout]
     const media = (locale === 'en' && item.mediaEn) || item.media
     const customRef = normalizeMediaReference(media?.reference)
@@ -287,12 +336,14 @@ export function resolveHeroSlides(
       id: item.id,
       visible: item.visible !== false,
       layout,
-      tabLabel: item.tabLabel?.[locale] || item.tabLabel?.id || DEFAULT_HERO_SLIDES[index]?.tabLabel?.[locale] || '',
+      tabLabel: item.tabLabel?.[locale] || item.tabLabel?.id || defaultForItem?.tabLabel?.[locale] || '',
       tag: item.tag?.[locale] || item.tag?.id || '',
       headline: item.headline?.[locale] || item.headline?.id || '',
       description: item.description?.[locale] || item.description?.id || '',
       location: item.location?.[locale] || item.location?.id || item.location?.en,
       note: item.note?.[locale] || item.note?.id || item.note?.en,
+      detailIcon: item.detailIcon ?? getDefaultDetailIcon(layout),
+      pillIcon: item.pillIcon ?? getDefaultPillIcon(),
       steps: item.steps?.map((s) => s[locale] || s.id || s.en),
       chips: item.chips,
       primaryCta: item.primaryCta?.[locale] || item.primaryCta?.id || '',

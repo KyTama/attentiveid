@@ -3,8 +3,6 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
-  MapPin,
-  PawPrint,
   Sparkles,
 } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -13,6 +11,7 @@ import { Link } from 'react-router-dom'
 import { INTERACTIVE_SPRING } from '@/lib/motion'
 import { useLandingSection } from '@/features/content/landing-content-context'
 import { getHeroStepsGridLayout, resolveHeroSlides, type ResolvedHeroSlide } from '@/features/content/hero-slides'
+import { HERO_SLIDE_ICON_COMPONENTS } from '@/features/content/hero-slide-icons'
 import { useSciBriefHeroChips } from '@/features/sci-brief/use-hero-chips'
 import { HeroSlideVisual } from './HeroSlideVisual'
 import { useCampaignDock } from './use-campaign-dock'
@@ -264,10 +263,20 @@ function SlideMiddleDetails({ slide, isId }: { slide: ResolvedHeroSlide; isId: b
   const portalChips = useSciBriefHeroChips(slide.layout === 'scientific-brief', isId)
   const chips = portalChips ?? slide.chips
   const show = (key: string) => !slide.hidden.includes(key)
+  const DetailIcon = slide.detailIcon !== 'none' ? HERO_SLIDE_ICON_COMPONENTS[slide.detailIcon] : null
+
   if (slide.layout === 'practice' && slide.location && show('location')) {
     return (
       <div className="mt-4 flex items-center gap-2 text-[13.5px] text-[#7B8496]">
-        <MapPin size={15} className="shrink-0 text-[#C08A2C]" />
+        {DetailIcon && (
+          <DetailIcon
+            size={15}
+            className="shrink-0 text-[#C08A2C]"
+            aria-hidden="true"
+            data-testid="hero-detail-icon"
+            data-icon={slide.detailIcon}
+          />
+        )}
         <span>{slide.location}</span>
       </div>
     )
@@ -276,7 +285,15 @@ function SlideMiddleDetails({ slide, isId }: { slide: ResolvedHeroSlide; isId: b
   if (slide.layout === 'pet-garden' && slide.note && show('note')) {
     return (
       <div className="mt-4 flex w-fit max-w-[470px] items-center gap-2.5 rounded-xl border border-[#E8E1D5] bg-white px-3.5 py-2.5 text-[13.5px] text-[#7B8496]">
-        <PawPrint size={16} className="shrink-0 text-[#C08A2C]" />
+        {DetailIcon && (
+          <DetailIcon
+            size={16}
+            className="shrink-0 text-[#C08A2C]"
+            aria-hidden="true"
+            data-testid="hero-detail-icon"
+            data-icon={slide.detailIcon}
+          />
+        )}
         <span>{slide.note}</span>
       </div>
     )

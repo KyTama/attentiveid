@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
   ArrowDown,
+  ArrowLeft,
+  ArrowRight,
   ArrowUp,
   BarChart3,
   CalendarCheck2,
@@ -12,6 +14,7 @@ import {
   Eye,
   EyeOff,
   Gift,
+  GripVertical,
   ImageIcon,
   Layers,
   Link as LinkIcon,
@@ -31,17 +34,25 @@ import {
   buildMergedHeroSlideItems,
   getDefaultHeroSlideItems,
   heroDesignName,
+  isBuiltInHeroSlide,
   newHeroSlide,
+  reorderHeroSlideItems,
   HERO_SLIDE_LAYOUT_LABELS,
   resolveHeroSlides,
 } from '../../features/content/hero-slides'
+import {
+  getDefaultDetailIcon,
+  getDefaultPillIcon,
+} from '../../features/content/hero-slide-icons'
 import { HeroSlideElementsEditor } from './HeroSlideElementsEditor'
+import { HeroSlideIconPicker } from './HeroSlideIconPicker'
 import { HeroSlidePreview } from './HeroSlidePreview'
 import {
   generateSafeCmsId,
   getLandingContentMutationErrors,
   normalizeLandingContentMutation,
   HERO_SLIDES_MAX,
+  type HeroSlideIcon,
   type HeroSlideItem,
   type HeroSlideLayout,
   testimonialKey,
@@ -293,6 +304,8 @@ export function LandingCmsPage() {
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const [heroSubSection, setHeroSubSection] = useState<'slides' | 'campaigns' | 'metrics'>('slides')
   const [heroPreviewSlide, setHeroPreviewSlide] = useState<number>(0)
+  const [draggedHeroSlideIndex, setDraggedHeroSlideIndex] = useState<number | null>(null)
+  const [dragOverHeroSlideIndex, setDragOverHeroSlideIndex] = useState<number | null>(null)
   const [newSlideLayout, setNewSlideLayout] = useState<HeroSlideLayout>('practice')
 
   // Upload state
@@ -616,10 +629,58 @@ export function LandingCmsPage() {
     updateHeroSlideSteps(slideIndex, (steps) => steps.filter((_, idx) => idx !== stepIndex))
   }
 
-  const setHeroSlideList = (slideItems: HeroSlideItem[]) => {
+  const setHeroSlideList = (slideItems: HeroSlideItem[], syncFirstSlide = false) => {
     const sections = [...content.sections]
-    sections[activeSectionIndex] = { ...(activeSection as any), slideItems }
+    const updatedHero: any = { ...(activeSection as any), slideItems }
+    if (syncFirstSlide && slideItems[0]) {
+      const first = slideItems[0]
+      updatedHero.headline = first.headline
+      updatedHero.description = first.description
+      updatedHero.primaryCta = first.primaryCta
+      updatedHero.secondaryCta = first.secondaryCta
+      if (first.primaryCtaUrl !== undefined) updatedHero.primaryCtaUrl = first.primaryCtaUrl
+      if (first.secondaryCtaUrl !== undefined) updatedHero.secondaryCtaUrl = first.secondaryCtaUrl
+      if (first.media) {
+        updatedHero.media = first.media
+      } else {
+        delete updatedHero.media
+      }
+    }
+    sections[activeSectionIndex] = updatedHero
     setContent({ ...content, sections })
+  }
+
+  const moveHeroSlide = (fromIndex: number, toIndex: number) => {
+    const slideItems = getMergedHeroSlideItems()
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= slideItems.length ||
+      toIndex >= slideItems.length
+    ) {
+      return
+    }
+    const reordered = reorderHeroSlideItems(slideItems, fromIndex, toIndex)
+    setHeroSlideList(reordered, true)
+    if (safeHeroSlideIndex === fromIndex) {
+      setHeroPreviewSlide(toIndex)
+    } else if (fromIndex < safeHeroSlideIndex && toIndex >= safeHeroSlideIndex) {
+      setHeroPreviewSlide(safeHeroSlideIndex - 1)
+    } else if (fromIndex > safeHeroSlideIndex && toIndex <= safeHeroSlideIndex) {
+      setHeroPreviewSlide(safeHeroSlideIndex + 1)
+    }
+  }
+
+  const updateHeroSlideIcon = (
+    slideIndex: number,
+    field: 'detailIcon' | 'pillIcon',
+    icon: HeroSlideIcon
+  ) => {
+    updateHeroSlideItem(slideIndex, (slide) => ({
+      ...slide,
+      [field]: icon,
+    }))
   }
 
   const addHeroSlide = (layout: HeroSlideLayout) => {
@@ -632,15 +693,16 @@ export function LandingCmsPage() {
 
   const removeHeroSlide = (index: number) => {
     const slideItems = getMergedHeroSlideItems()
+    const target = slideItems[index]
     // The five built-in slides stay; they can be hidden.
-    if (index < DEFAULT_HERO_SLIDE_COUNT || !window.confirm(`Hapus slide ${index + 1}? Isinya hilang setelah disimpan.`)) return
+    if (!target || isBuiltInHeroSlide(target) || !window.confirm(`Hapus slide ${index + 1}? Isinya hilang setelah disimpan.`)) return
     const remaining = slideItems.filter((_, position) => position !== index)
     if (!remaining.some((slide) => slide.visible !== false)) {
       setMessage({ type: 'error', text: 'Minimal satu slide harus tetap tampil.' })
       return
     }
-    setHeroSlideList(remaining)
-    setHeroPreviewSlide(index - 1)
+    setHeroSlideList(remaining, index === 0)
+    setHeroPreviewSlide(Math.max(0, index - 1))
   }
 
   const resetHeroSlidesToDefault = () => {
@@ -1869,17 +1931,23 @@ export function LandingCmsPage() {
                         + Tambah slide
                       </button>
                       <span className="text-slate-500">{heroSlides.length} dari {HERO_SLIDES_MAX}</span>
-                      {safeHeroSlideIndex >= DEFAULT_HERO_SLIDE_COUNT && (
+                      {!isBuiltInHeroSlide(activeHeroSlideItem) && (
                         <button type="button" className="cursor-pointer font-semibold text-rose-700 underline" onClick={() => removeHeroSlide(safeHeroSlideIndex)}>
                           Hapus slide {safeHeroSlideIndex + 1}
                         </button>
                       )}
                     </div>
 
+                    <p className="text-[11px] text-slate-500">
+                      Tarik kartu slide untuk menggeser urutan, atau gunakan tombol panah di bawah.
+                    </p>
+
                     <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                       {heroSlides.map((slideItem, slideIdx) => {
                         const isActiveSlide = safeHeroSlideIndex === slideIdx
                         const isVisibleSlide = slideItem.visible !== false
+                        const isDragged = draggedHeroSlideIndex === slideIdx
+                        const isDragOver = dragOverHeroSlideIndex === slideIdx && draggedHeroSlideIndex !== slideIdx
                         const shortLabel =
                           slideItem.tabLabel?.[languageView === 'en' ? 'en' : 'id'] ||
                           slideItem.tag?.[languageView === 'en' ? 'en' : 'id'] ||
@@ -1889,17 +1957,51 @@ export function LandingCmsPage() {
                           <button
                             key={slideItem.id || `hero-slide-tab-${slideIdx}`}
                             type="button"
+                            draggable
+                            onDragStart={(event) => {
+                              setDraggedHeroSlideIndex(slideIdx)
+                              event.dataTransfer.effectAllowed = 'move'
+                              event.dataTransfer.setData('text/plain', String(slideIdx))
+                            }}
+                            onDragOver={(event) => {
+                              event.preventDefault()
+                              event.dataTransfer.dropEffect = 'move'
+                              if (dragOverHeroSlideIndex !== slideIdx) {
+                                setDragOverHeroSlideIndex(slideIdx)
+                              }
+                            }}
+                            onDragLeave={() => {
+                              if (dragOverHeroSlideIndex === slideIdx) {
+                                setDragOverHeroSlideIndex(null)
+                              }
+                            }}
+                            onDrop={(event) => {
+                              event.preventDefault()
+                              const fromRaw = draggedHeroSlideIndex ?? Number.parseInt(event.dataTransfer.getData('text/plain'), 10)
+                              if (Number.isInteger(fromRaw) && fromRaw !== slideIdx) {
+                                moveHeroSlide(fromRaw, slideIdx)
+                              }
+                              setDraggedHeroSlideIndex(null)
+                              setDragOverHeroSlideIndex(null)
+                            }}
+                            onDragEnd={() => {
+                              setDraggedHeroSlideIndex(null)
+                              setDragOverHeroSlideIndex(null)
+                            }}
                             onClick={() => setHeroPreviewSlide(slideIdx)}
-                            className={`px-2.5 py-2 rounded-lg text-left transition-all cursor-pointer border ${
+                            className={`px-2.5 py-2 rounded-lg text-left cursor-grab active:cursor-grabbing border ${
                               isActiveSlide
                                 ? 'bg-[#132B3A] text-[#fff] border-[#132B3A] shadow-xs ring-2 ring-amber-400'
                                 : isVisibleSlide
                                   ? 'bg-white text-slate-700 hover:bg-slate-50 border-slate-300'
                                   : 'bg-slate-100/80 text-slate-400 hover:bg-slate-100 border-slate-200'
-                            }`}
+                            } ${isDragged ? 'opacity-50' : ''} ${isDragOver ? 'ring-2 ring-amber-500 border-amber-500' : ''}`}
                           >
                             <div className="flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-wider">
-                              <span>{String(slideIdx + 1).padStart(2, '0')}</span>
+                              <span className="inline-flex items-center gap-1">
+                                <GripVertical className="size-3 opacity-60" aria-hidden="true" />
+                                <span>{String(slideIdx + 1).padStart(2, '0')}</span>
+                              </span>
                               <span
                                 className={`inline-block size-1.5 rounded-full ${
                                   isVisibleSlide ? 'bg-emerald-400' : 'bg-slate-400'
@@ -1926,7 +2028,7 @@ export function LandingCmsPage() {
 
                   {/* Unified Slide Editor Form */}
                   <div className="space-y-4">
-                    {/* Visibility & Layout Header */}
+                    {/* Visibility, Reorder & Layout Header */}
                     <div className="p-3.5 bg-white rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5">
                         <span className="inline-flex items-center justify-center px-2 py-1 rounded-md bg-amber-50 border border-amber-200 text-[11px] font-extrabold text-[#9A5D02]">
@@ -1934,9 +2036,7 @@ export function LandingCmsPage() {
                         </span>
                         <div>
                           <div className="text-xs font-bold text-slate-900">
-                            {safeHeroSlideIndex < DEFAULT_HERO_SLIDE_COUNT
-                              ? HERO_SLIDE_LAYOUT_LABELS[activeHeroSlideItem.layout || 'practice']
-                              : `Slide ${safeHeroSlideIndex + 1} · ${heroDesignName(activeHeroSlideItem.layout || 'practice')}`}
+                            {`Slide ${safeHeroSlideIndex + 1} · ${heroDesignName(activeHeroSlideItem.layout || 'practice')}`}
                           </div>
                           <div className="text-[11px] text-slate-500">
                             Tab: {activeHeroSlideItem.tabLabel?.id || activeHeroSlideItem.tag?.id}
@@ -1944,17 +2044,44 @@ export function LandingCmsPage() {
                         </div>
                       </div>
 
-                      <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          checked={activeHeroSlideItem.visible !== false}
-                          onChange={(e) => updateHeroSlideVisible(safeHeroSlideIndex, e.target.checked)}
-                          className="rounded border-slate-300 text-navy-700 focus:ring-gold-500"
-                        />
-                        <span>
-                          {activeHeroSlideItem.visible !== false ? 'Tampilkan di Beranda' : 'Disembunyikan'}
-                        </span>
-                      </label>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
+                          <button
+                            type="button"
+                            onClick={() => moveHeroSlide(safeHeroSlideIndex, safeHeroSlideIndex - 1)}
+                            disabled={safeHeroSlideIndex === 0}
+                            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-white disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                            aria-label="Geser slide ke kiri"
+                            title="Geser slide ke kiri"
+                          >
+                            <ArrowLeft className="size-3.5" />
+                            <span className="hidden sm:inline">Kiri</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => moveHeroSlide(safeHeroSlideIndex, safeHeroSlideIndex + 1)}
+                            disabled={safeHeroSlideIndex === heroSlides.length - 1}
+                            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-white disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                            aria-label="Geser slide ke kanan"
+                            title="Geser slide ke kanan"
+                          >
+                            <span className="hidden sm:inline">Kanan</span>
+                            <ArrowRight className="size-3.5" />
+                          </button>
+                        </div>
+
+                        <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={activeHeroSlideItem.visible !== false}
+                            onChange={(e) => updateHeroSlideVisible(safeHeroSlideIndex, e.target.checked)}
+                            className="rounded border-slate-300 text-navy-700 focus:ring-gold-500"
+                          />
+                          <span>
+                            {activeHeroSlideItem.visible !== false ? 'Tampilkan di Beranda' : 'Disembunyikan'}
+                          </span>
+                        </label>
+                      </div>
                     </div>
 
                     {/* Photo Manager Card */}
@@ -2038,7 +2165,7 @@ export function LandingCmsPage() {
                     </div>
 
                     <HeroSlideElementsEditor
-                      key={safeHeroSlideIndex}
+                      key={activeHeroSlideItem.id || safeHeroSlideIndex}
                       onChange={(update) => updateHeroSlideItem(safeHeroSlideIndex, update)}
                       slide={activeHeroSlideItem}
                       upload={uploadHeroPartImage}
@@ -2193,66 +2320,93 @@ export function LandingCmsPage() {
                         )}
                       </div>
 
-                      {/* Optional Location (Slide 01) or Allergy Note (Slide 02) */}
+                      {/* Optional Location (Slide 01) or Allergy Note (Slide 02) + Adjustable Icons */}
                       {(activeHeroSlideItem.layout === 'practice' || activeHeroSlideItem.location) && (
-                        <div className={languageView === 'both' ? 'grid grid-cols-1 sm:grid-cols-2 gap-4' : 'space-y-4'}>
-                          {(languageView === 'both' || languageView === 'id') && (
-                            <div>
-                              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                                Info Lokasi / Jam Layanan (ID)
-                              </label>
-                              <input
-                                type="text"
-                                value={activeHeroSlideItem.location?.id || ''}
-                                onChange={(e) => updateHeroSlideField(safeHeroSlideIndex, 'location', 'id', e.target.value)}
-                                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-gold-500"
-                              />
-                            </div>
-                          )}
-                          {(languageView === 'both' || languageView === 'en') && (
-                            <div>
-                              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                                Location / Hours Note (EN)
-                              </label>
-                              <input
-                                type="text"
-                                value={activeHeroSlideItem.location?.en || ''}
-                                onChange={(e) => updateHeroSlideField(safeHeroSlideIndex, 'location', 'en', e.target.value)}
-                                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-gold-500"
-                              />
-                            </div>
-                          )}
+                        <div className="space-y-3 pt-2 border-t border-slate-100">
+                          <HeroSlideIconPicker
+                            label={`Ikon Baris Info / Poin Slide ${safeHeroSlideIndex + 1}`}
+                            ariaLabel={`Ikon baris info slide ${safeHeroSlideIndex + 1}`}
+                            value={activeHeroSlideItem.detailIcon ?? getDefaultDetailIcon(activeHeroSlideItem.layout || 'practice')}
+                            onChange={(icon) => updateHeroSlideIcon(safeHeroSlideIndex, 'detailIcon', icon)}
+                          />
+                          <div className={languageView === 'both' ? 'grid grid-cols-1 sm:grid-cols-2 gap-4' : 'space-y-4'}>
+                            {(languageView === 'both' || languageView === 'id') && (
+                              <div>
+                                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                  Info Lokasi / Poin Ringkas (ID)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={activeHeroSlideItem.location?.id || ''}
+                                  onChange={(e) => updateHeroSlideField(safeHeroSlideIndex, 'location', 'id', e.target.value)}
+                                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-gold-500"
+                                />
+                              </div>
+                            )}
+                            {(languageView === 'both' || languageView === 'en') && (
+                              <div>
+                                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                  Location / Info Line (EN)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={activeHeroSlideItem.location?.en || ''}
+                                  onChange={(e) => updateHeroSlideField(safeHeroSlideIndex, 'location', 'en', e.target.value)}
+                                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-gold-500"
+                                />
+                              </div>
+                            )}
+                          </div>
                         </div>
                       )}
 
                       {(activeHeroSlideItem.layout === 'pet-garden' || activeHeroSlideItem.note) && (
-                        <div className={languageView === 'both' ? 'grid grid-cols-1 sm:grid-cols-2 gap-4' : 'space-y-4'}>
-                          {(languageView === 'both' || languageView === 'id') && (
-                            <div>
-                              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                                Catatan Kenyamanan / Alergi (ID)
-                              </label>
-                              <input
-                                type="text"
-                                value={activeHeroSlideItem.note?.id || ''}
-                                onChange={(e) => updateHeroSlideField(safeHeroSlideIndex, 'note', 'id', e.target.value)}
-                                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-gold-500"
-                              />
-                            </div>
-                          )}
-                          {(languageView === 'both' || languageView === 'en') && (
-                            <div>
-                              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                                Pet Policy / Comfort Note (EN)
-                              </label>
-                              <input
-                                type="text"
-                                value={activeHeroSlideItem.note?.en || ''}
-                                onChange={(e) => updateHeroSlideField(safeHeroSlideIndex, 'note', 'en', e.target.value)}
-                                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-gold-500"
-                              />
-                            </div>
-                          )}
+                        <div className="space-y-3 pt-2 border-t border-slate-100">
+                          <HeroSlideIconPicker
+                            label={`Ikon Catatan Slide ${safeHeroSlideIndex + 1}`}
+                            ariaLabel={`Ikon catatan slide ${safeHeroSlideIndex + 1}`}
+                            value={activeHeroSlideItem.detailIcon ?? getDefaultDetailIcon(activeHeroSlideItem.layout || 'pet-garden')}
+                            onChange={(icon) => updateHeroSlideIcon(safeHeroSlideIndex, 'detailIcon', icon)}
+                          />
+                          <div className={languageView === 'both' ? 'grid grid-cols-1 sm:grid-cols-2 gap-4' : 'space-y-4'}>
+                            {(languageView === 'both' || languageView === 'id') && (
+                              <div>
+                                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                  Catatan Kenyamanan / Alergi (ID)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={activeHeroSlideItem.note?.id || ''}
+                                  onChange={(e) => updateHeroSlideField(safeHeroSlideIndex, 'note', 'id', e.target.value)}
+                                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-gold-500"
+                                />
+                              </div>
+                            )}
+                            {(languageView === 'both' || languageView === 'en') && (
+                              <div>
+                                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                  Pet Policy / Comfort Note (EN)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={activeHeroSlideItem.note?.en || ''}
+                                  onChange={(e) => updateHeroSlideField(safeHeroSlideIndex, 'note', 'en', e.target.value)}
+                                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-gold-500"
+                                />
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {(activeHeroSlideItem.layout === 'big10' || activeHeroSlideItem.layout === 'scientific-brief' || activeHeroSlideItem.layout === 'wisdom-ella') && (
+                        <div className="pt-2 border-t border-slate-100">
+                          <HeroSlideIconPicker
+                            label={`Ikon Pil / Badge Visual Slide ${safeHeroSlideIndex + 1}`}
+                            ariaLabel={`Ikon pil visual slide ${safeHeroSlideIndex + 1}`}
+                            value={activeHeroSlideItem.pillIcon ?? getDefaultPillIcon()}
+                            onChange={(icon) => updateHeroSlideIcon(safeHeroSlideIndex, 'pillIcon', icon)}
+                          />
                         </div>
                       )}
 
