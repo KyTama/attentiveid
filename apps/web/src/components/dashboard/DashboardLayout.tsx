@@ -40,6 +40,7 @@ import {
   Contact,
   Send,
   MessagesSquare,
+  Target,
 } from 'lucide-react'
 import { useAuth } from '../../features/auth/auth-context'
 import { IdleSessionGuard } from '../auth/IdleSessionGuard'
@@ -295,6 +296,12 @@ export function DashboardLayout() {
           to: '/dashboard/prayers',
           label: t('dashboard.navPrayers', 'Doa Pengunjung'),
           icon: <HeartHandshake className="size-4 shrink-0 stroke-[1.75]" aria-hidden="true" />,
+          show: isAdmin,
+        },
+        {
+          to: '/dashboard/test-tracking',
+          label: t('dashboard.navTestTracking', 'Pelacak Iklan'),
+          icon: <Target className="size-4 shrink-0 stroke-[1.75]" aria-hidden="true" />,
           show: isAdmin,
         },
         {
