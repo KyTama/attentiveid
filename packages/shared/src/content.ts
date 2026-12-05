@@ -34,7 +34,7 @@ export const PSYCHOLOGIST_TIERS = ['principal', 'senior', 'senior_mid', 'mid', '
 export type PsychologistTier = typeof PSYCHOLOGIST_TIERS[number]
 export const PRACTICE_BRANCHES = ['tbi', 'bsd', 'malang', 'online_only', 'multiple'] as const
 export type PracticeBranch = typeof PRACTICE_BRANCHES[number]
-export const USER_ROLES = ['superadmin', 'admin', 'psychologist'] as const
+export const USER_ROLES = ['superadmin', 'admin', 'psychologist', 'custom'] as const
 export const USER_STATUSES = ['active', 'inactive', 'suspended'] as const
 
 
@@ -1209,7 +1209,7 @@ export const validateMediaMutation = (
   && validateMediaReference(value.reference, policy)
 )
 
-export const UserRoleSchema = Type.Union([Type.Literal('superadmin'), Type.Literal('admin'), Type.Literal('psychologist')])
+export const UserRoleSchema = Type.Union([Type.Literal('superadmin'), Type.Literal('admin'), Type.Literal('psychologist'), Type.Literal('custom')])
 export const UserStatusSchema = Type.Union([Type.Literal('active'), Type.Literal('inactive'), Type.Literal('suspended')])
 
 export const EmailSchema = Type.String({ minLength: 3, maxLength: 254, pattern: '^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$' })
@@ -1224,6 +1224,8 @@ export const UserDtoSchema = Type.Object({
   lastLoginAt: NullableTimestampSchema,
   /** Minutes of inactivity before sign-out (default 15). Optional so older records and fixtures stay valid. */
   idleTimeoutMinutes: Type.Optional(Type.Integer({ minimum: 5, maximum: 120 })),
+  /** Only for the "custom" role: module id to granted letters (see access.ts). */
+  permissions: Type.Optional(Type.Record(Type.String(), Type.String())),
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
 }, { additionalProperties: false })

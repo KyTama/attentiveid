@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { hasAccess } from '@attentiveid/shared'
+import { useAuth } from '@/features/auth/auth-context'
 import { Link } from 'react-router-dom'
 import { ClipboardCheck, Compass, Loader2 } from 'lucide-react'
 import { listSubmissions, type AssessmentListItem } from '@/features/assessments/service'
@@ -28,6 +30,9 @@ const when = (iso: string | null) =>
 /** One page for the activity of every form; each form has its own menu below it for the details. */
 export function FormsHubPage() {
   const { tx, isEn } = useTx()
+  const { user } = useAuth()
+  // A custom account sees only the forms it may read.
+  const forms = useMemo(() => FORMS.filter((form) => user?.role !== 'custom' || hasAccess(user.permissions, form.key, 'R')), [user])
   const [lists, setLists] = useState<Partial<Record<FormKey, AssessmentListItem[]>>>({})
   const [failed, setFailed] = useState<FormKey[]>([])
   const [loading, setLoading] = useState(true)
@@ -35,13 +40,13 @@ export function FormsHubPage() {
   useEffect(() => {
     let alive = true
     void (async () => {
-      const results = await Promise.allSettled(FORMS.map((form) => listSubmissions(form.key)))
+      const results = await Promise.allSettled(forms.map((form) => listSubmissions(form.key)))
       if (!alive) return
       const next: Partial<Record<FormKey, AssessmentListItem[]>> = {}
       const bad: FormKey[] = []
       results.forEach((result, index) => {
-        if (result.status === 'fulfilled') next[FORMS[index].key] = result.value
-        else bad.push(FORMS[index].key)
+        if (result.status === 'fulfilled') next[forms[index].key] = result.value
+        else bad.push(forms[index].key)
       })
       setLists(next)
       setFailed(bad)
@@ -50,7 +55,7 @@ export function FormsHubPage() {
     return () => {
       alive = false
     }
-  }, [])
+  }, [forms])
 
   const activity = mergeActivity(lists, 12)
 
@@ -66,7 +71,7 @@ export function FormsHubPage() {
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        {FORMS.map((form) => {
+        {forms.map((form) => {
           const items = lists[form.key]
           const summary = items ? summarizeForm(form.key, items) : null
           const Icon = form.key === 'mhcu' ? ClipboardCheck : Compass

@@ -3,6 +3,7 @@ import { Elysia, t } from 'elysia';
 import { scoreMhcu, validateGscSubmission, validateMhcuSubmission } from '@attentiveid/shared';
 import { createRoleGuardPlugin } from '../security/role-guard';
 import { isOwnerUser } from '../security/owner';
+import { customMayAccessForm, isCustomRequest } from '../security/custom-access';
 import type { AuthTokenService, AuthUserRepository } from './auth';
 import { InviteUnavailableError, type AssessmentRow, type AssessmentsRepository, type AssessmentStatus } from '../repositories/assessments.repository';
 import { INVITE_TOKEN } from '../repositories/mhcu-invites.repository';
@@ -187,7 +188,14 @@ export const createAssessmentsRoutes = (dependencies: AssessmentsRoutesDependenc
     const isAdminRole = (user: any): boolean => user?.role === 'admin' || user?.role === 'superadmin';
     /** Admins see everything; a psychologist sees only the Mental Health Check-Ups assigned to them. */
     const canAccess = (user: any, row: { instrument: string; psychologistId: string | null }): boolean =>
-        isAdminRole(user) || row.instrument !== 'mhcu' || (!!user?.psychologistId && row.psychologistId === user.psychologistId);
+        customMayAccessForm(user, row.instrument) &&
+        (isAdminRole(user) || row.instrument !== 'mhcu' || (!!user?.psychologistId && row.psychologistId === user.psychologistId));
+    /** Routes that change a result without reading it first: a custom account still needs the box of that result's form. */
+    const mayChange = async (user: any, id: string): Promise<boolean> => {
+        if (!isCustomRequest(user)) return true;
+        const row = await repository.get(id);
+        return Boolean(row) && customMayAccessForm(user, row!.instrument);
+    };
     /** undefined = no limit (admin); null = nothing visible (a psychologist profile that is not linked); else the psychologist's id. */
     const ownScope = (user: any): string | null | undefined => (isAdminRole(user) ? undefined : user?.psychologistId ?? null);
 
@@ -638,6 +646,10 @@ export const createAssessmentsRoutes = (dependencies: AssessmentsRoutesDependenc
                     set.status = 400;
                     return { status: 'error', message: 'Psikolog tidak ditemukan.' };
                 }
+                if (!(await mayChange(currentUser, params.id))) {
+                    set.status = 404;
+                    return { status: 'notFound', message: 'Data tidak ditemukan.' };
+                }
                 const row = await repository.assign(params.id, psychologistId);
                 if (!row) {
                     set.status = 404;
@@ -709,6 +721,10 @@ export const createAssessmentsRoutes = (dependencies: AssessmentsRoutesDependenc
                 return { status: 'error', message: 'Data pembayaran tidak valid.' };
             }
             try {
+                if (!(await mayChange(currentUser, params.id))) {
+                    set.status = 404;
+                    return { status: 'notFound', message: 'Data tidak ditemukan.' };
+                }
                 const row = await repository.setPayment(params.id, { status, package: packageName, amount, ref });
                 if (!row) {
                     set.status = 404;
@@ -735,6 +751,10 @@ export const createAssessmentsRoutes = (dependencies: AssessmentsRoutesDependenc
                 return { status: 'error', message: 'Harga tidak valid.' };
             }
             try {
+                if (!(await mayChange(currentUser, params.id))) {
+                    set.status = 404;
+                    return { status: 'notFound', message: 'Data tidak ditemukan.' };
+                }
                 const result = await repository.setPrice(params.id, price);
                 if (result.status === 'notFound') {
                     set.status = 404;

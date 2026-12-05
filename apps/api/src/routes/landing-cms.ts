@@ -1,3 +1,4 @@
+import { customMay } from '../security/custom-access'
 import { Elysia, t } from 'elysia'
 import { eq } from 'drizzle-orm'
 import {
@@ -60,6 +61,17 @@ export const createLandingCmsRoutes = (dependencies: LandingCmsRoutesDependencie
   })
   const db = dependencies.db || getDefaultDb()
 
+  const NO_BASE = 'Konten beranda belum bisa dibaca, jadi perubahan testimoni belum disimpan.'
+  /** A custom account with testimonials but not landing content changes that one section; the rest stays as saved. */
+  const withinGrant = async (user: unknown, incoming: LandingContentMutation): Promise<LandingContentMutation | null> => {
+    if (customMay(user, 'landing', 'U')) return incoming
+    const base: LandingContentMutation | null = (await dependencies.landingContentRepository?.getDraftOrPublished?.()) ?? null
+    const section = incoming.sections.find((entry) => entry.key === 'clientStories')
+    if (!base || !section) return null
+    const sections = base.sections.map((entry) => (entry.key === 'clientStories' ? section : entry)) as LandingContentMutation['sections']
+    return { ...base, sections }
+  }
+
   return new Elysia({ name: 'landing-cms-routes' })
     .use(roleGuard)
     .get(
@@ -95,7 +107,11 @@ export const createLandingCmsRoutes = (dependencies: LandingCmsRoutesDependencie
           }
         }
 
-        const input: LandingContentMutation = body
+        const input = await withinGrant(currentUser, body as LandingContentMutation)
+        if (!input) {
+          set.status = 409
+          return { status: 'error', message: NO_BASE }
+        }
         if (!dependencies.contentTransitions) {
           return { status: 'success' }
         }
@@ -140,6 +156,15 @@ export const createLandingCmsRoutes = (dependencies: LandingCmsRoutesDependencie
           }
         }
 
+        let payload = body
+        if (payloadProvided) {
+          payload = await withinGrant(currentUser, body as LandingContentMutation)
+          if (!payload) {
+            set.status = 409
+            return { status: 'error', message: NO_BASE }
+          }
+        }
+
         if (!dependencies.contentTransitions) {
           return { status: 'success' }
         }
@@ -149,10 +174,10 @@ export const createLandingCmsRoutes = (dependencies: LandingCmsRoutesDependencie
 
           if (payloadProvided) {
             if (typeof dependencies.contentTransitions.saveAndPublishLandingContent === 'function') {
-              const published = await dependencies.contentTransitions.saveAndPublishLandingContent(adminCap, body)
+              const published = await dependencies.contentTransitions.saveAndPublishLandingContent(adminCap, payload)
               return { status: 'success', revisionId: published?.id, content: published?.content }
             }
-            const draft = await dependencies.contentTransitions.createLandingDraft(adminCap, body)
+            const draft = await dependencies.contentTransitions.createLandingDraft(adminCap, payload)
             const draftId = draft?.id
             await publishRevisionTransition(dependencies.contentTransitions, adminCap, draftId)
             return { status: 'success', revisionId: draftId, content: draft?.content }

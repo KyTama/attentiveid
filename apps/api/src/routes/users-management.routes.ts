@@ -5,13 +5,20 @@ import type { AuthTokenService, AuthUserRepository } from './auth';
 import { hashPassword } from '../repositories/users.repository';
 import { db as defaultDb } from '../db';
 import { users, psychologists, userRefreshTokens } from '../db/schema';
-import { canAssignRole, canManageAccount, MIN_STAFF_PASSWORD_LENGTH } from '../security/user-management-policy';
+import { canAssignRole, canChangeAccess, canManageAccount, MIN_STAFF_PASSWORD_LENGTH } from '../security/user-management-policy';
+import { isOwnerEmail as defaultIsOwnerEmail } from '../security/owner';
+import { sanitizePermissions, type UserRole } from '@attentiveid/shared';
 
 export interface UsersManagementDependencies {
     tokenService: Pick<AuthTokenService, 'verifyAccessToken'>;
     userRepository: Pick<AuthUserRepository, 'findById'>;
     db?: typeof defaultDb;
+    isOwnerEmail?: (email: string) => boolean;
 }
+
+const ROLE_BODY = t.Union([t.Literal('superadmin'), t.Literal('admin'), t.Literal('psychologist'), t.Literal('custom')]);
+const PERMISSIONS_BODY = t.Optional(t.Record(t.String(), t.String({ maxLength: 8 })));
+const LAST_SUPERADMIN = 'Harus selalu ada setidaknya satu superadmin aktif.';
 
 export const createUsersManagementRoutes = (dependencies: UsersManagementDependencies) => {
     const roleGuard = createRoleGuardPlugin({
@@ -28,10 +35,28 @@ export const createUsersManagementRoutes = (dependencies: UsersManagementDepende
             .where(and(eq(userRefreshTokens.userId, userId), isNull(userRefreshTokens.revokedAt)));
     };
 
+    const isOwnerEmail = dependencies.isOwnerEmail ?? defaultIsOwnerEmail;
+
     const findTarget = async (id: string) => {
-        const [row] = await db.select({ id: users.id, role: users.role }).from(users).where(eq(users.id, id)).limit(1);
+        const [row] = await db.select({ id: users.id, role: users.role, email: users.email }).from(users).where(eq(users.id, id)).limit(1);
         return row ?? null;
     };
+
+    /**
+     * Runs a change that takes a superadmin out of service, only if another active one remains. The superadmin rows are
+     * locked first, so two superadmins removing each other at the same moment cannot leave the site with none.
+     */
+    const keepingOneSuperadmin = <T,>(targetId: string, change: (tx: typeof db) => Promise<T>): Promise<T | null> =>
+        db.transaction(async (tx) => {
+            const active = await tx
+                .select({ id: users.id })
+                .from(users)
+                .where(and(eq(users.role, 'superadmin'), eq(users.status, 'active')))
+                .orderBy(users.id)
+                .for('update');
+            if (!active.some((row) => row.id !== targetId)) return null;
+            return change(tx as unknown as typeof db);
+        });
 
     return new Elysia({ name: 'users-management-routes' })
         .use(roleGuard)
@@ -45,6 +70,7 @@ export const createUsersManagementRoutes = (dependencies: UsersManagementDepende
                         name: users.name,
                         role: users.role,
                         status: users.status,
+                        permissions: users.permissions,
                         psychologistId: users.psychologistId,
                         psychologistName: psychologists.name,
                         lastLoginAt: users.lastLoginAt,
@@ -56,7 +82,7 @@ export const createUsersManagementRoutes = (dependencies: UsersManagementDepende
 
                 return {
                     status: 'success',
-                    data: rows
+                    data: rows.map((row) => ({ ...row, isOwner: isOwnerEmail(row.email) }))
                 };
             },
             {
@@ -97,6 +123,7 @@ export const createUsersManagementRoutes = (dependencies: UsersManagementDepende
                         name: body.name.trim(),
                         passwordHash,
                         role: body.role,
+                        permissions: body.role === 'custom' ? sanitizePermissions(body.permissions) : {},
                         psychologistId: body.psychologistId || null,
                         status: 'active'
                     })
@@ -120,7 +147,8 @@ export const createUsersManagementRoutes = (dependencies: UsersManagementDepende
                     email: t.String(),
                     name: t.String(),
                     password: t.String({ minLength: MIN_STAFF_PASSWORD_LENGTH, maxLength: 128 }),
-                    role: t.Union([t.Literal('superadmin'), t.Literal('admin'), t.Literal('psychologist')]),
+                    role: ROLE_BODY,
+                    permissions: PERMISSIONS_BODY,
                     psychologistId: t.Optional(t.Nullable(t.String()))
                 })
             }
@@ -138,7 +166,7 @@ export const createUsersManagementRoutes = (dependencies: UsersManagementDepende
                     set.status = decision.status;
                     return { status: decision.status === 403 ? 'forbidden' : 'error', message: decision.message };
                 }
-                const updated = await db
+                const apply = (target: typeof db) => target
                     .update(users)
                     .set({
                         status: body.status,
@@ -146,6 +174,13 @@ export const createUsersManagementRoutes = (dependencies: UsersManagementDepende
                     })
                     .where(eq(users.id, params.id))
                     .returning({ id: users.id, status: users.status });
+                const updated = target.role === 'superadmin' && body.status === 'suspended'
+                    ? await keepingOneSuperadmin(params.id, apply)
+                    : await apply(db);
+                if (!updated) {
+                    set.status = 400;
+                    return { status: 'error', message: LAST_SUPERADMIN };
+                }
 
                 if (updated.length === 0) {
                     set.status = 404;
@@ -163,6 +198,49 @@ export const createUsersManagementRoutes = (dependencies: UsersManagementDepende
                 requireRole: 'admin',
                 body: t.Object({
                     status: t.Union([t.Literal('active'), t.Literal('suspended')])
+                })
+            }
+        )
+        .put(
+            '/api/admin/users/:id/access',
+            async ({ params, body, set, currentUser }: any) => {
+                const target = await findTarget(params.id);
+                if (!target) {
+                    set.status = 404;
+                    return { status: 'error', message: 'Pengguna tidak ditemukan.' };
+                }
+                const decision = canChangeAccess(currentUser, target, isOwnerEmail(target.email));
+                if (!decision.ok) {
+                    set.status = decision.status;
+                    return { status: decision.status === 403 ? 'forbidden' : 'error', message: decision.message };
+                }
+                const role = body.role as UserRole;
+                const apply = (connection: typeof db) => connection
+                    .update(users)
+                    .set({
+                        role,
+                        permissions: role === 'custom' ? sanitizePermissions(body.permissions) : {},
+                        ...(body.psychologistId === undefined ? {} : { psychologistId: body.psychologistId || null }),
+                        updatedAt: new Date().toISOString()
+                    })
+                    .where(eq(users.id, params.id))
+                    .returning({ id: users.id, role: users.role, permissions: users.permissions, psychologistId: users.psychologistId });
+                const updated = target.role === 'superadmin' && role !== 'superadmin'
+                    ? await keepingOneSuperadmin(params.id, apply)
+                    : await apply(db);
+                if (!updated) {
+                    set.status = 400;
+                    return { status: 'error', message: LAST_SUPERADMIN };
+                }
+                // The new access applies from the next request: the guard reads the account from the database each time.
+                return { status: 'success', message: 'Peran dan akses disimpan.', data: updated[0] };
+            },
+            {
+                requireRole: 'superadmin',
+                body: t.Object({
+                    role: ROLE_BODY,
+                    permissions: PERMISSIONS_BODY,
+                    psychologistId: t.Optional(t.Nullable(t.String({ format: 'uuid' })))
                 })
             }
         )

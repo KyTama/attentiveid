@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from 'bun:test'
 import { Elysia } from 'elysia'
-import { eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import postgres from 'postgres'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import * as schema from '../db/schema'
@@ -104,5 +104,53 @@ describe.skipIf(!reachable)('staff account management against a real database', 
     const second = await tokenService.issueRefreshToken(psychologist.id)
     expect((await call('PATCH', `/api/admin/users/${psychologist.id}/status`, adminToken, { status: 'suspended' })).status).toBe(200)
     await expect(tokenService.verifyRefreshToken(second.refreshToken)).rejects.toThrow()
+  })
+
+  it('lets only a superadmin change roles, stores clean boxes, and applies them at once', async () => {
+    const boss = await makeUser('access-boss', 'superadmin')
+    const admin = await makeUser('access-admin', 'admin')
+    const staff = await makeUser('access-staff', 'psychologist')
+    const bossToken = await tokenFor(boss.id)
+    const staffToken = await tokenFor(staff.id)
+    const body = { role: 'custom', permissions: { users: 'CRUD', bookings: 'U', roles: 'RU' } }
+
+    expect((await call('PUT', `/api/admin/users/${staff.id}/access`, await tokenFor(admin.id), body)).status).toBe(403)
+    expect((await call('PUT', `/api/admin/users/${boss.id}/access`, bossToken, { role: 'admin' })).status).toBe(400)
+    expect((await call('GET', '/api/admin/users', staffToken)).status).toBe(403)
+
+    const saved = await call('PUT', `/api/admin/users/${staff.id}/access`, bossToken, body)
+    expect(saved.status).toBe(200)
+    const [row] = await db.select().from(schema.users).where(eq(schema.users.id, staff.id))
+    expect(row.role).toBe('custom')
+    expect(row.permissions).toEqual({ users: 'R', bookings: 'RU' })
+
+    // the same token now reads the staff list, and still cannot create accounts or change anyone
+    expect((await call('GET', '/api/admin/users', staffToken)).status).toBe(200)
+    expect((await call('POST', `/api/admin/users/${admin.id}/reset-password`, staffToken, { password: 'attacker-chosen-password-1' })).status).toBe(403)
+    expect((await call('PUT', `/api/admin/users/${admin.id}/access`, staffToken, { role: 'custom' })).status).toBe(403)
+
+    // back to a built-in role: the boxes are cleared
+    expect((await call('PUT', `/api/admin/users/${staff.id}/access`, bossToken, { role: 'psychologist' })).status).toBe(200)
+    const [back] = await db.select().from(schema.users).where(eq(schema.users.id, staff.id))
+    expect(back.permissions).toEqual({})
+    expect((await call('GET', '/api/admin/users', staffToken)).status).toBe(403)
+  })
+
+  it('never leaves the site without an active superadmin, even when two remove each other at once', async () => {
+    const first = await makeUser('first-super', 'superadmin')
+    const second = await makeUser('second-super', 'superadmin')
+    const active = and(eq(schema.users.role, 'superadmin'), eq(schema.users.status, 'active'))
+    const others = (await db.select({ id: schema.users.id }).from(schema.users).where(active)).map((row) => row.id).filter((id) => id !== first.id && id !== second.id)
+    if (others.length > 0) await db.update(schema.users).set({ status: 'suspended' }).where(inArray(schema.users.id, others))
+    try {
+      const [firstToken, secondToken] = [await tokenFor(first.id), await tokenFor(second.id)]
+      await Promise.all([
+        call('PUT', `/api/admin/users/${second.id}/access`, firstToken, { role: 'admin' }),
+        call('PUT', `/api/admin/users/${first.id}/access`, secondToken, { role: 'admin' }),
+      ])
+      expect((await db.select().from(schema.users).where(active)).length).toBeGreaterThanOrEqual(1)
+    } finally {
+      if (others.length > 0) await db.update(schema.users).set({ status: 'active' }).where(inArray(schema.users.id, others))
+    }
   })
 })

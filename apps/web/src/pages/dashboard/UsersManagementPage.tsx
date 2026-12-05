@@ -9,7 +9,7 @@ interface UserAccount {
   id: string
   email: string
   name: string
-  role: 'superadmin' | 'admin' | 'psychologist'
+  role: 'superadmin' | 'admin' | 'psychologist' | 'custom'
   status: 'active' | 'suspended'
   psychologistId: string | null
   psychologistName: string | null
@@ -28,7 +28,7 @@ export function UsersManagementPage() {
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('')
-  const [roleFilter, setRoleFilter] = useState<'all' | 'superadmin' | 'admin' | 'psychologist'>('all')
+  const [roleFilter, setRoleFilter] = useState<'all' | 'superadmin' | 'admin' | 'psychologist' | 'custom'>('all')
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all')
 
   // Modals
@@ -294,13 +294,14 @@ export function UsersManagementPage() {
         <div className="flex items-center gap-2 w-full sm:w-auto">
           <select
             value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value as 'all' | 'superadmin' | 'admin' | 'psychologist')}
+            onChange={(e) => setRoleFilter(e.target.value as 'all' | 'superadmin' | 'admin' | 'psychologist' | 'custom')}
             className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-gold-500/20"
           >
             <option value="all">Semua Role</option>
             <option value="superadmin">Superadmin</option>
             <option value="admin">Administrator</option>
             <option value="psychologist">Psikolog</option>
+            <option value="custom">Custom</option>
           </select>
 
           <select

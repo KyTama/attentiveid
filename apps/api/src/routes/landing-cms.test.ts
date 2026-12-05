@@ -571,3 +571,54 @@ describe('landing CMS API routes (/api/admin/landing)', () => {
     }
   })
 })
+
+describe('a custom account with testimonials only', () => {
+  const localized = (value: string) => ({ id: `${value} ID`, en: `${value} EN` })
+  const repeater = (prefix: string) => Array.from({ length: 3 }, (_, position) => ({
+    id: `${prefix}-${position}`, position, title: localized(`${prefix} title ${position}`), description: localized(`${prefix} description ${position}`),
+  }))
+  const block = (key: string, extra: Record<string, unknown> = {}) => ({ key, visible: true, headline: localized(key), description: localized(`${key} text`), ...extra })
+  const content = {
+    sections: [
+      block('hero', { primaryCta: localized('Start'), secondaryCta: localized('Explore'), items: repeater('metric') }),
+      block('supportExplorer', { items: repeater('support') }),
+      block('carePromise', { items: repeater('promise') }),
+      block('featuredPsychologists'),
+      block('careJourney', { items: repeater('journey') }),
+      block('clientStories', { items: repeater('stories') }),
+      block('consultationReassurance', { sessionLabel: localized('Session'), price: localized('Price'), priceUnit: localized('Unit'), primaryCta: localized('Ask') }),
+      block('frequentlyAskedQuestions', { items: repeater('faq') }),
+      block('closingInvitation', { primaryCta: localized('Contact'), contact: localized('WhatsApp') }),
+    ],
+  }
+
+  it('changes that section and nothing else, on both save and publish', async () => {
+    const custom: UserDto = { ...adminUser, id: 'user-custom-001', role: 'custom', permissions: { testimonials: 'RU' } }
+    const written: any[] = []
+    const app = new Elysia().use(createLandingCmsRoutes({
+      tokenService,
+      userRepository: { findById: async () => custom },
+      db: {} as any,
+      landingContentRepository: { getDraftOrPublished: async () => content } as any,
+      contentTransitions: {
+        createLandingDraft: async (_capability: unknown, saved: unknown) => { written.push(saved); return { id: 'draft-1' } },
+        saveAndPublishLandingContent: async (_capability: unknown, saved: unknown) => { written.push(saved); return { id: 'live-1' } },
+      } as any,
+    }))
+    const changed = structuredClone(content) as any
+    changed.sections[0].headline = localized('Hijacked')
+    changed.sections[5].headline = localized('New stories')
+    const { accessToken } = tokenService.issueAccessToken(custom)
+    for (const [method, path] of [['PUT', 'draft'], ['POST', 'publish']] as const) {
+      const response = await app.handle(new Request(`http://localhost/api/admin/landing/${path}`, {
+        method, headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify(changed),
+      }))
+      expect(response.status).toBe(200)
+    }
+    expect(written).toHaveLength(2)
+    for (const saved of written) {
+      expect(saved.sections[0].headline).toEqual(localized('hero'))
+      expect(saved.sections[5].headline).toEqual(localized('New stories'))
+    }
+  })
+})

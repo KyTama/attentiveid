@@ -41,12 +41,14 @@ import {
   Send,
   MessagesSquare,
   Target,
+  KeyRound,
 } from 'lucide-react'
 import { useAuth } from '../../features/auth/auth-context'
 import { IdleSessionGuard } from '../auth/IdleSessionGuard'
 import { LanguageSwitcher } from '../common/LanguageSwitcher'
 import { useTranslation } from 'react-i18next'
 import { canAccessExperimental } from '../../features/experimental/access'
+import { canOpenPath } from '@attentiveid/shared'
 import { NAV_KEYWORDS, type NavSearchItem } from '../../features/dashboard/nav-search'
 import { NavSearch } from './NavSearch'
 import { useApplyAdminTheme, useThemeChoice } from '../../features/dashboard/admin-theme'
@@ -88,7 +90,7 @@ export function DashboardLayout() {
   const isAdmin = user?.role === 'admin' || user?.role === 'superadmin'
   const showExperimental = isAdmin && canAccessExperimental(user?.email)
 
-  const navEntries: NavEntry[] = [
+  const allEntries: NavEntry[] = [
     {
       to: '/dashboard',
       end: true,
@@ -370,6 +372,12 @@ export function DashboardLayout() {
           icon: <ShieldCheck className="size-4 shrink-0 stroke-[1.75]" aria-hidden="true" />,
           show: isAdmin,
         },
+        {
+          to: '/dashboard/roles',
+          label: t('dashboard.navRoles', 'Peran & Akses'),
+          icon: <KeyRound className="size-4 shrink-0 stroke-[1.75]" aria-hidden="true" />,
+          show: user?.role === 'superadmin',
+        },
       ],
     },
     {
@@ -392,7 +400,16 @@ export function DashboardLayout() {
         },
       ],
     },
-  ].filter((entry) => entry.show)
+  ]
+
+  // A custom account sees exactly the pages its boxes allow, and a group only while it still has one of them.
+  const forCustom = (entries: NavEntry[]): NavEntry[] =>
+    entries.map((entry): NavEntry => {
+      if (!isGroup(entry)) return { ...entry, show: canOpenPath(user?.permissions, entry.to) }
+      const children = forCustom(entry.children).filter((child) => child.show)
+      return { ...entry, children, show: children.length > 0 }
+    })
+  const navEntries = (user?.role === 'custom' ? forCustom(allEntries) : allEntries).filter((entry) => entry.show)
 
   const linkClass = (isActive: boolean, nested: boolean) =>
     `flex items-center gap-3 rounded-xl text-sm font-medium transition-all ${nested ? 'px-3 py-2' : 'px-3 py-2.5'} ${

@@ -1,3 +1,5 @@
+import { isCustomRequest } from './custom-access';
+
 /**
  * The people who may work on feedback reports (take them, change status or type, add notes). Every admin can read the reports.
  * Override with FEEDBACK_HANDLER_EMAILS (comma-separated).
@@ -8,4 +10,5 @@ export const feedbackHandlers = (raw: string | undefined = process.env.FEEDBACK_
     (raw ? raw.split(',') : DEFAULTS).map((email) => email.trim().toLowerCase()).filter(Boolean);
 
 export const canHandleFeedback = (user: { role?: string; email?: string | null } | null | undefined): boolean =>
-    (user?.role === 'admin' || user?.role === 'superadmin') && feedbackHandlers().includes((user.email ?? '').trim().toLowerCase());
+    // A custom account never handles reports, even if its e-mail is on the list: its boxes only reach "read".
+    !isCustomRequest(user) && (user?.role === 'admin' || user?.role === 'superadmin') && feedbackHandlers().includes((user.email ?? '').trim().toLowerCase());
