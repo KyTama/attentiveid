@@ -22,6 +22,7 @@ import { EmailChatsPage } from './pages/dashboard/EmailChatsPage'
 import { EmailContactsPage } from './pages/dashboard/EmailContactsPage'
 import { EmailSendPage } from './pages/dashboard/EmailSendPage'
 import { UpdateLogPage } from './pages/dashboard/UpdateLogPage'
+import { TestTrackingPage } from './pages/dashboard/TestTrackingPage'
 import { LetThereBeLightPage } from './pages/LetThereBeLightPage'
 import { PageViewTracker } from './components/common/PageViewTracker'
 import { BrowserTabManager } from './components/common/BrowserTabManager'
@@ -185,6 +186,14 @@ export function AppRoutes({
             element={
               <ProtectedRoute allowedRoles={['admin']}>
                 <LabCmsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="test-tracking"
+            element={
+              <ProtectedRoute allowedRoles={['admin']}>
+                <TestTrackingPage />
               </ProtectedRoute>
             }
           />

@@ -18,6 +18,8 @@ import { createFreeSessionRoutes } from './routes/free-session.routes';
 import { createPrayersRoutes } from './routes/prayers.routes';
 import { createFeedbackRoutes } from './routes/feedback.routes';
 import { createUpdateLogRoutes } from './routes/update-log.routes';
+import { createTestTrackingRoutes } from './routes/test-tracking.routes';
+import { createTestTrackingRepository, type TestTrackingRepository } from './repositories/test-tracking.repository';
 import { createUpdateLogRepository, type UpdateLogRepository } from './repositories/update-log.repository';
 import { createEmailContactsRoutes } from './routes/email-contacts.routes';
 import { createEmailCampaignsRoutes, type EmailBulkSettings } from './routes/email-campaigns.routes';
@@ -72,6 +74,7 @@ export type AppDependencies = PublicContentDependencies & Partial<AuthDependenci
     prayersRepository?: PrayersRepository;
     feedbackRepository?: FeedbackRepository;
     updateLogRepository?: UpdateLogRepository;
+    testTrackingRepository?: TestTrackingRepository;
     feedbackSheet?: FeedbackSheet;
     emailContactsRepository?: EmailContactsRepository;
     emailCampaignsRepository?: EmailCampaignsRepository;
@@ -263,6 +266,11 @@ export const createApp = (dependencies: AppDependencies) => {
                 mailer: dependencies.mailer,
                 alertEmail: dependencies.alertEmail,
                 siteOrigin: dependencies.frontendOrigin,
+            }))
+            .use(createTestTrackingRoutes({
+                tokenService: dependencies.tokenService,
+                userRepository: dependencies.userRepository,
+                repository: dependencies.testTrackingRepository || createTestTrackingRepository(dependencies.db)
             }))
             .use(createUpdateLogRoutes({
                 tokenService: dependencies.tokenService,

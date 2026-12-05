@@ -1283,6 +1283,23 @@ export const updateLogEdits = pgTable('update_log_edits', {
     uniqueIndex('update_log_edits_commit_idx').on(table.commitId)
 ]);
 
+// Finished tests by the ad that brought the visitor. One row per submission; never answers, scores or identities.
+export const testCompletions = pgTable('test_completions', {
+    id: uuid('id').defaultRandom().primaryKey(),
+    test: text('test').notNull(),
+    submissionId: text('submission_id').notNull(),
+    participantId: text('participant_id'),
+    utmSource: text('utm_source').default('').notNull(),
+    utmMedium: text('utm_medium').default('').notNull(),
+    utmCampaign: text('utm_campaign').default('').notNull(),
+    utmContent: text('utm_content').default('').notNull(),
+    completedAt: timestamp('completed_at', { withTimezone: true, mode: 'string' }).notNull(),
+    receivedAt: timestamp('received_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull()
+}, (table) => [
+    uniqueIndex('test_completions_submission_idx').on(table.test, table.submissionId),
+    index('test_completions_completed_idx').on(table.completedAt)
+]);
+
 // People who must not get bulk e-mail. Kept even if the contact is removed, so an import cannot subscribe them again.
 export const emailSuppressions = pgTable('email_suppressions', {
     email: text('email').primaryKey(),
