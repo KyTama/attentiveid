@@ -52,7 +52,7 @@ export const PAGE_ACCESS: AccessRow[] = [
   { id: 'sci-brief', area: 'Riset', label: 'Sci-Brief', route: '/dashboard/sci-brief', superadmin: 'all', admin: 'all', psychologist: 'none' },
   { id: 'bookings', area: 'Operasional', label: 'Reservasi & Booking', route: '/dashboard/bookings', superadmin: 'all', admin: 'all', psychologist: 'none' },
   { id: 'prayers', area: 'Operasional', label: 'Doa Pengunjung', route: '/dashboard/prayers', superadmin: 'all', admin: 'all', psychologist: 'none' },
-  { id: 'test-tracking', area: 'Operasional', label: 'Tes dari Iklan', route: '/dashboard/test-tracking', superadmin: 'all', admin: 'all', psychologist: 'none' },
+  { id: 'test-tracking', area: 'Operasional', label: 'Pelacak Iklan', route: '/dashboard/test-tracking', superadmin: 'all', admin: 'all', psychologist: 'none', note: 'Tab Koneksi (token, kunci, aturan) hanya untuk akun pemilik.' },
   { id: 'traffic', area: 'Operasional', label: 'Traffic Monitor', route: '/dashboard/traffic', superadmin: 'all', admin: 'all', psychologist: 'none' },
   { id: 'qr', area: 'Alat Bantu', label: 'QR Generator', route: '/dashboard/qr-generator', superadmin: 'all', admin: 'all', psychologist: 'all' },
   { id: 'wiki', area: 'Wiki', label: 'Wiki MHCU', route: '/dashboard/wiki/mhcu', superadmin: 'all', admin: 'all', psychologist: 'all' },

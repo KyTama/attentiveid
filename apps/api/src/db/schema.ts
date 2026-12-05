@@ -1300,6 +1300,40 @@ export const testCompletions = pgTable('test_completions', {
     index('test_completions_completed_idx').on(table.completedAt)
 ]);
 
+// Visits and starts on a test site, once per browser per day (a random browser ID, no identities).
+export const testEvents = pgTable('test_events', {
+    id: uuid('id').defaultRandom().primaryKey(),
+    test: text('test').notNull(),
+    type: text('type').$type<'visit' | 'start'>().notNull(),
+    ref: text('ref').notNull(),
+    day: text('day').notNull(),
+    utmCampaign: text('utm_campaign').default('').notNull(),
+    utmContent: text('utm_content').default('').notNull(),
+    receivedAt: timestamp('received_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull()
+}, (table) => [
+    uniqueIndex('test_events_once_idx').on(table.test, table.type, table.ref, table.day),
+    index('test_events_day_idx').on(table.day)
+]);
+
+// What Meta reports per ad per day, fetched with the owner's read-only token.
+export const adSpendDaily = pgTable('ad_spend_daily', {
+    day: text('day').notNull(),
+    adId: text('ad_id').notNull(),
+    adName: text('ad_name').default('').notNull(),
+    campaign: text('campaign').default('').notNull(),
+    spend: doublePrecision('spend').default(0).notNull(),
+    clicks: integer('clicks').default(0).notNull()
+}, (table) => [
+    primaryKey({ columns: [table.day, table.adId] })
+]);
+
+// Ad tracker settings typed into the portal. Tokens are stored encrypted; the tracking key only as a fingerprint.
+export const adTrackerSettings = pgTable('ad_tracker_settings', {
+    key: text('key').primaryKey(),
+    value: text('value').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull()
+});
+
 // People who must not get bulk e-mail. Kept even if the contact is removed, so an import cannot subscribe them again.
 export const emailSuppressions = pgTable('email_suppressions', {
     email: text('email').primaryKey(),

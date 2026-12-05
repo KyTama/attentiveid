@@ -300,7 +300,7 @@ export function DashboardLayout() {
         },
         {
           to: '/dashboard/test-tracking',
-          label: t('dashboard.navTestTracking', 'Tes dari Iklan'),
+          label: t('dashboard.navTestTracking', 'Pelacak Iklan'),
           icon: <Target className="size-4 shrink-0 stroke-[1.75]" aria-hidden="true" />,
           show: isAdmin,
         },
