@@ -7,7 +7,7 @@ import { createTestTrackingRoutes } from './test-tracking.routes';
 const SECRET = 'test_tracking_secret_long_enough_123456';
 const tokenService = createTokenService({ jwtSecret: SECRET });
 const user = (id: string, role: string, email: string) => ({ id, email, name: id, role, status: 'active', psychologistId: null }) as UserDto;
-process.env.EXPERIMENTAL_EMAILS = 'owner@example.test';
+// Passed in rather than set in the environment, which every other test file shares.
 const owner = user('owner', 'superadmin', 'owner@example.test');
 const admin = user('admin', 'admin', 'admin@example.test');
 const KEY = 'k'.repeat(32);
@@ -24,6 +24,7 @@ const make = (key = '', metaAnswers: Array<{ status?: number; body: unknown }> =
         tokenService,
         userRepository: { findById: async (id: string) => [owner, admin].find((u) => u.id === id) ?? null },
         serverSecret: SECRET,
+        isOwner: (who) => who.id === owner.id,
         key,
         now: () => NOW,
         request: (async (url: string, init: RequestInit) => {

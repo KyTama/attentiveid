@@ -4,6 +4,7 @@ import {
     AD_SECRETS, buildAdReport, changeAdSettings, DEFAULT_AD_SETTINGS, jakartaDay, readTestCompletion, readTestEvent,
     type AdTrackerSettings, type AdTrackerView
 } from '@attentiveid/shared';
+import type { UserDto } from '@attentiveid/shared';
 import { createRoleGuardPlugin } from '../security/role-guard';
 import { isOwnerUser } from '../security/owner';
 import { createSecretBox } from '../security/secret-box';
@@ -21,6 +22,8 @@ export interface TestTrackingRoutesDependencies {
     key?: string;
     request?: typeof fetch;
     now?: () => Date;
+    /** Who may open the connection settings. */
+    isOwner?: (user: UserDto) => boolean;
 }
 
 const MIN_KEY = 24;
@@ -37,6 +40,7 @@ export const createTestTrackingRoutes = (dependencies: TestTrackingRoutesDepende
     const roleGuard = createRoleGuardPlugin({ tokenService: dependencies.tokenService, userRepository: dependencies.userRepository });
     const repository = dependencies.repository;
     const now = dependencies.now ?? (() => new Date());
+    const isOwner = dependencies.isOwner ?? isOwnerUser;
     const serverKey = () => (dependencies.key ?? process.env.TEST_TRACKING_KEY ?? '').trim();
     const box = () => createSecretBox(dependencies.serverSecret ?? process.env.JWT_SECRET ?? '', 'ad-tracker-secrets');
     let syncing: Promise<string> | null = null;
@@ -161,7 +165,7 @@ export const createTestTrackingRoutes = (dependencies: TestTrackingRoutesDepende
                     lastSyncAt: stored.lastSyncAt ?? null,
                     syncError: stored.syncError ?? ''
                 },
-                isOwner: isOwnerUser(currentUser)
+                isOwner: isOwner(currentUser)
             };
             return { status: 'success', ...view };
         }, { requireRole: 'admin', detail: { tags: ['Ad tracker'], summary: 'Spend, clicks and finished tests by ad' } })
@@ -170,12 +174,12 @@ export const createTestTrackingRoutes = (dependencies: TestTrackingRoutesDepende
             return problem ? fail(set, 502, problem) : { status: 'success' };
         }, { requireRole: 'admin', detail: { tags: ['Ad tracker'], summary: 'Fetch Meta numbers now' } })
         .get('/api/admin/ad-tracker/settings', async ({ set, currentUser }: any) => {
-            if (!isOwnerUser(currentUser)) return fail(set, 403, OWNER_ONLY);
+            if (!isOwner(currentUser)) return fail(set, 403, OWNER_ONLY);
             set.headers['cache-control'] = 'no-store';
             return shownSettings(await repository.readSettings());
         }, { requireRole: 'admin', detail: { tags: ['Ad tracker'], summary: 'Connection settings (owner)' } })
         .put('/api/admin/ad-tracker/settings', async ({ body, set, currentUser }: any) => {
-            if (!isOwnerUser(currentUser)) return fail(set, 403, OWNER_ONLY);
+            if (!isOwner(currentUser)) return fail(set, 403, OWNER_ONLY);
             const stored = await repository.readSettings();
             const before = settingsFrom(stored);
             const { settings, invalid } = changeAdSettings(before, body?.settings);
@@ -197,7 +201,7 @@ export const createTestTrackingRoutes = (dependencies: TestTrackingRoutesDepende
             return shownSettings(await repository.readSettings());
         }, { requireRole: 'admin', detail: { tags: ['Ad tracker'], summary: 'Change connection settings (owner)' } })
         .post('/api/admin/ad-tracker/settings/tracking-key', async ({ set, currentUser }: any) => {
-            if (!isOwnerUser(currentUser)) return fail(set, 403, OWNER_ONLY);
+            if (!isOwner(currentUser)) return fail(set, 403, OWNER_ONLY);
             const key = randomBytes(24).toString('base64url');
             // Only a fingerprint is kept: the key itself is shown this one time.
             await repository.writeSettings({ trackingKeyHash: hash(key), trackingKeyAt: now().toISOString() });
@@ -206,7 +210,7 @@ export const createTestTrackingRoutes = (dependencies: TestTrackingRoutesDepende
             return { status: 'success', key };
         }, { requireRole: 'admin', detail: { tags: ['Ad tracker'], summary: 'Make a new tracking key (owner)' } })
         .post('/api/admin/ad-tracker/settings/test-meta', async ({ set, currentUser }: any) => {
-            if (!isOwnerUser(currentUser)) return fail(set, 403, OWNER_ONLY);
+            if (!isOwner(currentUser)) return fail(set, 403, OWNER_ONLY);
             const stored = await repository.readSettings();
             const settings = settingsFrom(stored);
             const token = tokenFrom(stored);
