@@ -129,6 +129,12 @@ export function DashboardLayout() {
           show: isAdmin,
         },
         {
+          to: '/dashboard/mhcu-laporan',
+          label: t('dashboard.navMhcuReport', 'Laporan MHCU'),
+          icon: <FileText className="size-4 shrink-0 stroke-[1.75]" aria-hidden="true" />,
+          show: true,
+        },
+        {
           to: '/dashboard/assessments/mhcu/settings',
           label: t('dashboard.navMhcuSettings', 'Pengaturan MHCU'),
           icon: <SlidersHorizontal className="size-4 shrink-0 stroke-[1.75]" aria-hidden="true" />,

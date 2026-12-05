@@ -105,10 +105,6 @@ export function RolesAccessPage() {
   const save = async (event: FormEvent) => {
     event.preventDefault()
     if (!draft || locked) return
-    if (draft.role === 'custom' && Object.keys(draft.permissions).length === 0) {
-      setError(tx('Centang minimal satu akses.', 'Tick at least one permission.'))
-      return
-    }
     setSaving(true)
     setError(null)
     const access = {
@@ -190,6 +186,7 @@ export function RolesAccessPage() {
                 </select>
               ) : null}
             </div>
+            {custom ? <p className="text-xs text-slate-500">{tx('Tanpa centang, akun hanya mendapat halaman yang selalu aktif: Overview, Laporan MHCU, dan Pengaturan Akun.', 'With nothing ticked, the account only gets the always-on pages: Overview, MHCU Report and Account Settings.')}</p> : null}
             <AccessTable builtIn={draft.role === 'custom' ? null : draft.role} onChange={(permissions) => change({ permissions })} permissions={draft.permissions} />
           </section>
         </div>

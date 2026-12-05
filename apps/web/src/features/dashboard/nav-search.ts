@@ -38,6 +38,7 @@ export const NAV_KEYWORDS: Record<string, string> = {
   '/dashboard/assessments': 'assessments mhcu mental health check up results scores psychologist review release hasil asesmen skor skrining kesehatan mental peninjauan rilis',
   '/dashboard/assessments/mhcu': 'mhcu dashboard mental health check up results list filter psychologist assign note final payment paid unpaid proof release report preview level cohort dasbor hasil daftar saring psikolog tugaskan catatan final pembayaran lunas bukti transfer rilis laporan pratinjau level history chart riwayat grafik t1 t2 t3 overview tiles resend email kirim ulang',
   '/dashboard/assessments/mhcu/invites': 'mhcu invitation links invite one time link client initial assessment free session cancel copy tautan undangan sekali pakai klien asesmen awal batalkan salin',
+  '/dashboard/mhcu-laporan': 'mhcu laporan report generator pdf klien client psikolog psychologist unduh download cetak print tautan link sheet buat laporan',
   '/dashboard/assessments/mhcu/settings': 'mhcu settings prices promo package alert level e-mail automatic assign release pengaturan harga promo paket peringatan level email otomatis tugaskan rilis',
   '/dashboard/prayers': 'prayers doa pengunjung moderation hide approve gift hadiah let there be light kirim doa moderasi sembunyikan setujui',
   '/dashboard/qr-generator': 'qr code barcode logo attentive scan poster print tools qr code barcode logo attentive kode scan poster cetak alat bantu',

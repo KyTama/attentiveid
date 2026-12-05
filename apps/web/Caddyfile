@@ -22,7 +22,7 @@
 		Referrer-Policy "strict-origin-when-cross-origin"
 		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(self), usb=(), interest-cohort=()"
 		Cross-Origin-Opener-Policy "same-origin-allow-popups"
-		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' https://connect.facebook.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https://www.facebook.com https://connect.facebook.net; frame-src https://ourservices.attentiveid.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' https://connect.facebook.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https://www.facebook.com https://connect.facebook.net; frame-src 'self' https://ourservices.attentiveid.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
 		-Server
 	}
 
@@ -31,7 +31,7 @@
 	@linkpreview {
 		method GET HEAD
 		header_regexp ua User-Agent (?i)(facebookexternalhit|facebot|whatsapp|twitterbot|linkedinbot|telegrambot|slackbot|discordbot|skypeuripreview|pinterestbot)
-		not path /api/* /assets/* /media/* /images/* /fonts/* /healthz
+		not path /api/* /assets/* /media/* /images/* /fonts/* /healthz /mhcu-laporan /mhcu-laporan/
 		not path_regexp \.[a-z0-9]+$
 	}
 	handle @linkpreview {
@@ -91,6 +91,22 @@
 		header Cache-Control "no-cache, no-store, must-revalidate"
 		header Referrer-Policy "no-referrer"
 		header X-Robots-Tag "noindex, nofollow"
+		file_server
+	}
+
+	# MHCU report generator: public at its own address (not linked from anywhere) and shown inside the portal. It holds no data;
+	# a client's report is fetched with the key in the link, from the Apps Script behind the responses Sheet.
+	@laporan path /mhcu-laporan /mhcu-laporan/ /assessments-static/mhcu-laporan.html
+	header @laporan {
+		>Content-Security-Policy "default-src 'self'; script-src 'unsafe-inline' https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+		>X-Frame-Options "SAMEORIGIN"
+		>Referrer-Policy "no-referrer"
+		X-Robots-Tag "noindex, nofollow"
+		Cache-Control "no-cache, no-store, must-revalidate"
+	}
+	@laporanpage path /mhcu-laporan /mhcu-laporan/
+	handle @laporanpage {
+		rewrite * /assessments-static/mhcu-laporan.html
 		file_server
 	}
 
