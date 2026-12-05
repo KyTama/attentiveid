@@ -23,6 +23,7 @@ export const NAV_KEYWORDS: Record<string, string> = {
   '/dashboard/laboratory': 'laboratory lab research projects ideas board moderation approve support donate collaborate laboratorium riset proyek ide papan moderasi setujui dukungan donasi kolaborasi pesan',
   '/dashboard/bookings': 'reservation booking schedule appointments clients queue consultation slot reservasi booking jadwal pemesanan klien antrean konsultasi slot',
   '/dashboard/users': 'staff accounts users roles admin password management staff akun pengguna peran admin password manajemen user',
+  '/dashboard/roles': 'role roles access permission permissions super admin superadmin administrator psychologist custom create read update delete staff user users add peran akses izin hak psikolog tambah lihat ubah hapus pengguna atur',
   '/dashboard/free-session': 'free session leads registrants form export sesi gratis leads pendaftar form ekspor',
   '/dashboard/experimental/forms': 'forms experiment form formulir eksperimen',
   '/dashboard/email/contacts': 'email e-mail kontak contacts kirim massal bulk send penerima recipients kategori categories client business excel impor ekspor import export alamat address',

@@ -267,6 +267,13 @@
       "when": 1796494848170,
       "tag": "0037_ad_tracker",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796499603120,
+      "tag": "0038_custom_role",
+      "breakpoints": true
     }
   ]
 }

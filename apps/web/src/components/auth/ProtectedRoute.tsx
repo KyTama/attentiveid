@@ -3,15 +3,18 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import type { UserRole } from '@attentiveid/shared'
 import { useAuth } from '../../features/auth/auth-context'
 import { useTranslation } from 'react-i18next'
+import { canOpenPath } from '@attentiveid/shared'
 
 export interface ProtectedRouteProps {
   allowedRoles?: UserRole[]
   /** Extra gate: only these account emails (lowercase) may pass, on top of allowedRoles. */
   allowedEmails?: string[]
+  /** The portal frame itself: a custom account gets in, and the page guards inside decide what it may open. */
+  shell?: boolean
   children?: React.ReactNode
 }
 
-export function ProtectedRoute({ allowedRoles, allowedEmails, children }: ProtectedRouteProps) {
+export function ProtectedRoute({ allowedRoles, allowedEmails, shell, children }: ProtectedRouteProps) {
   const { user, isLoading } = useAuth()
   const location = useLocation()
   const { t } = useTranslation()
@@ -33,7 +36,10 @@ export function ProtectedRoute({ allowedRoles, allowedEmails, children }: Protec
     return <Navigate to="/portal-gate" state={{ from: location }} replace />
   }
 
-  const roleDenied = allowedRoles && allowedRoles.length > 0 && user.role !== 'superadmin' && !allowedRoles.includes(user.role)
+  // A custom account is judged by its ticked boxes for this address, not by the role list.
+  const roleDenied = user.role === 'custom'
+    ? !shell && !canOpenPath(user.permissions, location.pathname)
+    : allowedRoles && allowedRoles.length > 0 && user.role !== 'superadmin' && !allowedRoles.includes(user.role)
   const emailDenied = allowedEmails && !allowedEmails.includes(user.email.trim().toLowerCase())
 
   if (roleDenied || emailDenied) {

@@ -53,6 +53,7 @@ import { PsychologistsCmsPage } from './pages/dashboard/PsychologistsCmsPage'
 import { ArticlesCmsPage } from './pages/dashboard/ArticlesCmsPage'
 import { PsychologistProfileSelfPage } from './pages/dashboard/PsychologistProfileSelfPage'
 import { UsersManagementPage } from './pages/dashboard/UsersManagementPage'
+import { RolesAccessPage } from './pages/dashboard/RolesAccessPage'
 import { FreeSessionCmsPage } from './pages/dashboard/FreeSessionCmsPage'
 import { BookingsCmsPage } from './pages/dashboard/BookingsCmsPage'
 import { SciBriefCmsPage } from './pages/dashboard/SciBriefCmsPage'
@@ -119,7 +120,7 @@ export function AppRoutes({
         <Route
           path="dashboard"
           element={
-            <ProtectedRoute allowedRoles={['admin', 'psychologist']}>
+            <ProtectedRoute allowedRoles={['admin', 'psychologist']} shell>
               <DashboardLayout />
             </ProtectedRoute>
           }
@@ -320,6 +321,14 @@ export function AppRoutes({
             element={
               <ProtectedRoute allowedRoles={['admin']}>
                 <UsersManagementPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="roles"
+            element={
+              <ProtectedRoute allowedRoles={['superadmin']}>
+                <RolesAccessPage />
               </ProtectedRoute>
             }
           />

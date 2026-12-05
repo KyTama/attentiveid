@@ -1,3 +1,4 @@
+import { hasAccess } from '@attentiveid/shared'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Loader2, RefreshCw } from 'lucide-react'
@@ -16,7 +17,7 @@ import { OverviewTiles } from '@/features/mhcu-dashboard/OverviewTiles'
 export function MhcuDashboardPage() {
   const { tx } = useTx()
   const { user } = useAuth()
-  const isAdmin = user?.role === 'admin' || user?.role === 'superadmin'
+  const isAdmin = user?.role === 'admin' || user?.role === 'superadmin' || (user?.role === 'custom' && hasAccess(user.permissions, 'mhcu', 'U'))
   const { id: selectedId = null } = useParams()
   const navigate = useNavigate()
   const [items, setItems] = useState<MhcuListItem[]>([])

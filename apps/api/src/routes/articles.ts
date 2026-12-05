@@ -1,3 +1,4 @@
+import { customMay } from '../security/custom-access'
 import { Elysia, t } from 'elysia'
 import { eq } from 'drizzle-orm'
 import {
@@ -159,7 +160,7 @@ export const createArticleRoutes = (dependencies: ArticleRoutesDependencies) => 
           const authorCap = createPsychologistAuthorCapability(authorPsychologistId)
           const result = await dependencies.contentTransitions.createArticleDraft(authorCap, input)
 
-          if (body.publishImmediately && currentUser.role === 'admin') {
+          if (body.publishImmediately && currentUser.role === 'admin' && customMay(currentUser, 'articles', 'U')) {
             const adminCap = createAdminCapability(currentUser.id)
             const now = new Date().toISOString()
             await dependencies.contentTransitions.submitArticleRevision(authorCap, result.revision.id, now)

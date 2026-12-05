@@ -1,3 +1,4 @@
+import { canOpenPath } from '@attentiveid/shared'
 import { useEffect, useState } from 'react'
 import { useTx } from '@/features/i18n/use-tx'
 import { motion } from 'framer-motion'
@@ -29,6 +30,9 @@ export function DashboardOverviewPage() {
   const [isLoading, setIsLoading] = useState(true)
 
   const isAdmin = user?.role === 'admin' || user?.role === 'superadmin'
+  const isCustom = user?.role === 'custom'
+  /** Shortcut cards: a custom account sees the ones its boxes allow. */
+  const shows = (path: string, builtIn: boolean) => (user?.role === 'custom' ? canOpenPath(user.permissions, path) : builtIn)
 
   useEffect(() => {
     const fetchStats = async () => {
@@ -67,7 +71,7 @@ export function DashboardOverviewPage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div className="inline-block px-3 py-1 bg-white/15 backdrop-blur-sm rounded-full text-xs font-semibold uppercase tracking-wider mb-2 text-gold-100 border border-white/10">
-              {isAdmin ? t('dashboard.adminRole', 'Administrator Portal') : t('dashboard.psychologistRole', 'Psychologist Portal')}
+              {isCustom ? tx('Portal Staff', 'Staff Portal') : isAdmin ? t('dashboard.adminRole', 'Administrator Portal') : t('dashboard.psychologistRole', 'Psychologist Portal')}
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
               {t('dashboard.welcomeMessage', 'Selamat Datang')}, {user?.name}!
@@ -186,7 +190,7 @@ export function DashboardOverviewPage() {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {/* Psychologist Self-Service Profile Shortcut */}
-          {!isAdmin && (
+          {shows('/dashboard/profile', !isAdmin) && (
             <motion.div
               whileHover={{ y: -3 }}
               transition={{ type: 'spring', stiffness: 400, damping: 30 }}
@@ -208,7 +212,7 @@ export function DashboardOverviewPage() {
             </motion.div>
           )}
 
-          {isAdmin && (
+          {shows('/dashboard/landing', isAdmin) && (
             <motion.div
               whileHover={{ y: -3 }}
               transition={{ type: 'spring', stiffness: 400, damping: 30 }}
@@ -230,7 +234,7 @@ export function DashboardOverviewPage() {
             </motion.div>
           )}
 
-          {isAdmin && (
+          {shows('/dashboard/testimonials', isAdmin) && (
             <motion.div
               whileHover={{ y: -3 }}
               transition={{ type: 'spring', stiffness: 400, damping: 30 }}
@@ -252,7 +256,7 @@ export function DashboardOverviewPage() {
             </motion.div>
           )}
 
-          {isAdmin && (
+          {shows('/dashboard/psychologists', isAdmin) && (
             <motion.div
               whileHover={{ y: -3 }}
               transition={{ type: 'spring', stiffness: 400, damping: 30 }}
@@ -274,27 +278,29 @@ export function DashboardOverviewPage() {
             </motion.div>
           )}
 
-          <motion.div
-            whileHover={{ y: -3 }}
-            transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-          >
-            <Link
-              to="/dashboard/articles"
-              className="block h-full p-6 bg-white rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md hover:border-navy-700/60 transition-all group"
+          {shows('/dashboard/articles', true) && (
+            <motion.div
+              whileHover={{ y: -3 }}
+              transition={{ type: 'spring', stiffness: 400, damping: 30 }}
             >
-              <div className="size-10 rounded-xl bg-gold-50 text-navy-700 flex items-center justify-center mb-4 group-hover:scale-105 transition-transform">
-                <FileText className="size-5 stroke-[1.75]" aria-hidden="true" />
-              </div>
-              <h3 className="font-bold text-slate-900 group-hover:text-navy-700 transition-colors">
-                {tx('Manajemen Artikel', 'Article management')}
-              </h3>
-              <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                {tx('Tulis artikel baru, ajukan review, dan kelola alur publikasi edukasi kesehatan mental.', 'Write new articles, submit for review and manage the mental-health education publishing flow.')}
-              </p>
-            </Link>
-          </motion.div>
+              <Link
+                to="/dashboard/articles"
+                className="block h-full p-6 bg-white rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md hover:border-navy-700/60 transition-all group"
+              >
+                <div className="size-10 rounded-xl bg-gold-50 text-navy-700 flex items-center justify-center mb-4 group-hover:scale-105 transition-transform">
+                  <FileText className="size-5 stroke-[1.75]" aria-hidden="true" />
+                </div>
+                <h3 className="font-bold text-slate-900 group-hover:text-navy-700 transition-colors">
+                  {tx('Manajemen Artikel', 'Article management')}
+                </h3>
+                <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                  {tx('Tulis artikel baru, ajukan review, dan kelola alur publikasi edukasi kesehatan mental.', 'Write new articles, submit for review and manage the mental-health education publishing flow.')}
+                </p>
+              </Link>
+            </motion.div>
+          )}
 
-          {isAdmin && (
+          {shows('/dashboard/users', isAdmin) && (
             <motion.div
               whileHover={{ y: -3 }}
               transition={{ type: 'spring', stiffness: 400, damping: 30 }}

@@ -58,6 +58,7 @@ export const PAGE_ACCESS: AccessRow[] = [
   { id: 'wiki', area: 'Wiki', label: 'Wiki MHCU', route: '/dashboard/wiki/mhcu', superadmin: 'all', admin: 'all', psychologist: 'all' },
   { id: 'account', area: 'Pengaturan', label: 'Pengaturan Akun', route: '/dashboard/account', superadmin: 'all', admin: 'all', psychologist: 'all', note: 'Setiap orang hanya mengubah akunnya sendiri.' },
   { id: 'users', area: 'Pengaturan', label: 'Manajemen Staff', route: '/dashboard/users', superadmin: 'all', admin: 'all', psychologist: 'none', note: 'Admin tidak bisa membuat atau mengubah akun Superadmin.' },
+  { id: 'roles', area: 'Pengaturan', label: 'Peran & Akses', route: '/dashboard/roles', superadmin: 'all', admin: 'none', psychologist: 'none', note: 'Hanya Superadmin yang mengubah peran akun dan memberi akses Custom.' },
   { id: 'reports', area: 'Pengaturan', label: 'Laporan Bug & Saran', route: '/dashboard/reports', superadmin: 'all', admin: 'all', psychologist: 'none', note: 'Semua admin membaca; hanya penanggung jawab laporan yang mengubah, dan hanya akun pemilik yang menghapus.' },
   { id: 'updates', area: 'Pengaturan', label: 'Riwayat Update', route: '/dashboard/updates', superadmin: 'all', admin: 'all', psychologist: 'none', note: 'Tambah, ubah, dan hapus entri hanya untuk akun yang menangani Feedback.' },
   { id: 'system-map', area: 'Experimental', label: 'System Map', route: '/dashboard/experimental/system-map', superadmin: 'all', admin: 'all', psychologist: 'none', note: 'Hanya akun yang masuk daftar Experimental.' },

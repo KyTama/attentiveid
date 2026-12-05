@@ -212,6 +212,8 @@ export const users = pgTable('users', {
     lastLoginAt: timestamp('last_login_at', { withTimezone: true, mode: 'string' }),
     /** Minutes without activity (typing, scrolling, clicking in the portal) before the person is signed out; the browser warns first. */
     idleTimeoutMinutes: integer('idle_timeout_minutes').default(15).notNull(),
+    /** Used only by the "custom" role: module id to granted letters. */
+    permissions: jsonb('permissions').$type<Record<string, string>>().default({}).notNull(),
     ...auditTimestamps
 }, (table) => [
     uniqueIndex('users_email_unique').on(table.email),
