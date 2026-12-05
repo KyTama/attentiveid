@@ -54,6 +54,7 @@ export const ACCESS_TREE: AccessNode[] = [
         id: 'g-mhcu', labelKey: nav('navFormMhcu'), label: 'MHCU', children: [
           { id: 'mhcu', labelKey: nav('navMhcuDashboard'), label: 'Dasbor MHCU', path: '/dashboard/assessments/mhcu', actions: 'RUD', locked: { D: 'owner' }, admin: 'RU', psychologist: 'ru', note: { id: 'Lihat berarti semua klien.', en: 'Read means every client.' } },
           { id: 'mhcu-invites', labelKey: nav('navMhcuInvites'), label: 'Undangan MHCU', path: '/dashboard/assessments/mhcu/invites', actions: 'CRD', admin: 'CRD', psychologist: '' },
+          { id: 'mhcu-laporan', labelKey: nav('navMhcuReport'), label: 'Laporan MHCU', path: '/dashboard/mhcu-laporan', actions: 'R', always: 'R', admin: 'R', psychologist: 'R', note: { id: 'Dibuka dengan tautan dari Sheet.', en: 'Opened with the link from the Sheet.' } },
           { id: 'mhcu-settings', labelKey: nav('navMhcuSettings'), label: 'Pengaturan MHCU', path: '/dashboard/assessments/mhcu/settings', actions: 'RU', admin: 'RU', psychologist: '' },
         ],
       },

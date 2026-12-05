@@ -53,6 +53,7 @@ import { PsychologistsCmsPage } from './pages/dashboard/PsychologistsCmsPage'
 import { ArticlesCmsPage } from './pages/dashboard/ArticlesCmsPage'
 import { PsychologistProfileSelfPage } from './pages/dashboard/PsychologistProfileSelfPage'
 import { UsersManagementPage } from './pages/dashboard/UsersManagementPage'
+import { MhcuLaporanPage } from './pages/dashboard/MhcuLaporanPage'
 import { RolesAccessPage } from './pages/dashboard/RolesAccessPage'
 import { FreeSessionCmsPage } from './pages/dashboard/FreeSessionCmsPage'
 import { BookingsCmsPage } from './pages/dashboard/BookingsCmsPage'
@@ -101,6 +102,8 @@ export function AppRoutes({
           <Route path="assessments/payment" element={<AssessmentPaymentPage />} />
           {/* The form itself is a standalone page the web server serves; this keeps the address working in development. */}
           <Route path="assessments/mhcu" element={<StaticFormRedirect to="/assessments-static/mhcu.html" />} />
+          {/* Reached by its address only; no page links to it. */}
+          <Route path="mhcu-laporan" element={<StaticFormRedirect to={`/assessments-static/mhcu-laporan.html${window.location.search}`} />} />
           <Route path="assessments/goal-compass" element={<StaticFormRedirect to="/assessments-static/gsc.html" />} />
           <Route path="assessments/goal-compass/konselor" element={<StaticFormRedirect to={`/assessments-static/gsc-konselor.html${window.location.hash}`} />} />
           <Route path="let-there-be-light" element={<LetThereBeLightPage />} />
@@ -126,6 +129,7 @@ export function AppRoutes({
           }
         >
           <Route index element={<DashboardOverviewPage />} />
+          <Route path="mhcu-laporan" element={<MhcuLaporanPage />} />
           <Route
             path="landing"
             element={

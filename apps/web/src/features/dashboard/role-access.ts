@@ -36,6 +36,7 @@ export const PAGE_ACCESS: AccessRow[] = [
   { id: 'overview', area: 'Umum', label: 'Overview', route: '/dashboard', superadmin: 'all', admin: 'all', psychologist: 'all' },
   { id: 'forms-hub', area: 'Formulir', label: 'Semua Aktivitas Formulir', route: '/dashboard/forms', superadmin: 'all', admin: 'all', psychologist: 'own', note: 'Psikolog hanya melihat hasil MHCU yang ditugaskan kepadanya.' },
   { id: 'mhcu', area: 'Formulir', label: 'Dasbor MHCU', route: '/dashboard/assessments/mhcu', superadmin: 'all', admin: 'all', psychologist: 'own', note: 'Daftar kosong untuk psikolog sampai Admin menugaskan klien.' },
+  { id: 'mhcu-laporan', area: 'Formulir', label: 'Laporan MHCU', route: '/dashboard/mhcu-laporan', superadmin: 'all', admin: 'all', psychologist: 'all', note: 'Laporan klien hanya terbuka dengan tautan berkunci dari Sheet.' },
   { id: 'mhcu-invites', area: 'Formulir', label: 'Undangan MHCU', route: '/dashboard/assessments/mhcu/invites', superadmin: 'all', admin: 'all', psychologist: 'none' },
   { id: 'mhcu-settings', area: 'Formulir', label: 'Pengaturan MHCU', route: '/dashboard/assessments/mhcu/settings', superadmin: 'all', admin: 'all', psychologist: 'none' },
   { id: 'gsc', area: 'Formulir', label: 'Hasil GSC', route: '/dashboard/assessments/gsc', superadmin: 'all', admin: 'all', psychologist: 'all' },
