@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import { ArrowLeft, Loader2 } from 'lucide-react'
 import { useTx } from '@/features/i18n/use-tx'
 import { getSettings, saveSettings, type MhcuSettings } from '@/features/mhcu-dashboard/api'
+import { reportPsychologists, type ReportPsychologist } from '@/features/assessments/psychologist-options'
+import { listPsychologists } from '@/features/psychologists/service'
 import { formatThousands, levelNameOf, regroupRupiah, rupiahValue, settingsEqual, settingsProblem } from '@/features/mhcu-dashboard/helpers'
 
 const fieldClass = 'min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-navy-500 focus:ring-2 focus:ring-navy-100'
@@ -32,6 +34,17 @@ export function MhcuSettingsPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [psychologists, setPsychologists] = useState<ReportPsychologist[]>([])
+
+  useEffect(() => {
+    let alive = true
+    listPsychologists({ locale: 'id' }).then((result) => {
+      if (alive && result.status === 'success') setPsychologists(reportPsychologists(result.psychologists))
+    })
+    return () => {
+      alive = false
+    }
+  }, [])
 
   useEffect(() => {
     let alive = true
@@ -184,6 +197,20 @@ export function MhcuSettingsPage() {
             <input className={`${fieldClass} mt-1`} inputMode="email" onChange={(e) => setDraft({ ...draft, alertEmail: e.target.value })} placeholder="contact@attentiveid.com" type="email" value={draft.alertEmail} />
           </label>
         </div>
+      </section>
+
+      <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+        <h2 className="text-base font-bold text-slate-900">{tx('Pembuat laporan', 'Report generator')}</h2>
+        <label className="block text-xs font-semibold text-slate-600 sm:max-w-md">
+          {tx('Psikolog bawaan di Laporan MHCU', 'Default psychologist on the MHCU Report page')}
+          <select className={`${fieldClass} mt-1`} onChange={(e) => setDraft({ ...draft, reportPsychologistId: e.target.value })} value={draft.reportPsychologistId ?? ''}>
+            <option value="">{tx('Tidak ada (isi manual)', 'None (type by hand)')}</option>
+            {psychologists.map((p) => (
+              <option key={p.id} value={p.id}>{p.name}{p.sipp ? '' : ` (${tx('belum ada SIPP', 'no SIPP yet')})`}</option>
+            ))}
+          </select>
+          <span className="mt-1 block font-normal text-slate-500">{tx('Dipakai bila belum ada psikolog yang dipilih. No. SIPP diambil dari profilnya.', 'Used when nobody has been picked. The SIPP number comes from the profile.')}</span>
+        </label>
       </section>
 
       <section className="space-y-3">
