@@ -1285,6 +1285,24 @@ export const updateLogEdits = pgTable('update_log_edits', {
     uniqueIndex('update_log_edits_commit_idx').on(table.commitId)
 ]);
 
+// Images and files attached by hand to an entry of the update history. entry_id is the id shown in the list
+// (the typed entry's id, or the release's commit id). A copy also goes to Drive: Web App Development / Update History.
+export const updateLogFiles = pgTable('update_log_files', {
+    id: uuid('id').defaultRandom().primaryKey(),
+    entryId: text('entry_id').notNull(),
+    name: text('name').notNull(),
+    mimeType: text('mime_type').notNull(),
+    byteSize: integer('byte_size').notNull(),
+    data: customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' })('data').notNull(),
+    uploadedBy: text('uploaded_by').default('').notNull(),
+    driveFolderId: text('drive_folder_id'),
+    driveCopiedAt: timestamp('drive_copied_at', { withTimezone: true, mode: 'string' }),
+    driveError: text('drive_error'),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull()
+}, (table) => [
+    index('update_log_files_entry_idx').on(table.entryId)
+]);
+
 // Finished tests by the ad that brought the visitor. One row per submission; never answers, scores or identities.
 export const testCompletions = pgTable('test_completions', {
     id: uuid('id').defaultRandom().primaryKey(),

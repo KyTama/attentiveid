@@ -162,6 +162,7 @@ export const CUSTOM_ROUTE_RULES: Record<string, Rule> = {
 
     'GET /api/admin/feedback': any('reports:R'),
     'GET /api/admin/update-log': any('updates:R'),
+    'GET /api/admin/update-log/files/:fileId': any('updates:R'),
     'GET /api/admin/users': any('users:R')
 };
 

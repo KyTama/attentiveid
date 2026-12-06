@@ -35,4 +35,29 @@ describe('update history page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Yes, delete' }))
     await waitFor(() => expect(deletes()[0]?.[0]).toBe('/api/admin/update-log/abc1234'))
   })
+  it('attaches a picked file to the new entry, and lists the files of an entry', async () => {
+    const withFile = { ...entry, files: [{ id: 'f1', name: 'notes.pdf', mimeType: 'application/pdf', size: 2048, inDrive: true }] }
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) =>
+      new Response(JSON.stringify(init?.method === 'POST' && url === '/api/admin/update-log' ? { status: 'success', id: 'new-1' } : init?.method ? { status: 'success' } : { status: 'success', data: [withFile], removed: [], canEdit: true })))
+    vi.stubGlobal('fetch', fetchMock)
+    render(<UpdateLogPage />)
+    expect((await screen.findByRole('button', { name: 'notes.pdf' })).textContent).toBe('notes.pdf')
+    expect(screen.getByText(/2 KB · saved in Drive/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add entry' }))
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'With a picture' } })
+    const picture = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'shot.png', { type: 'image/png' })
+    fireEvent.change(screen.getByLabelText(/Images or files/), { target: { files: [picture] } })
+    expect(screen.getByText(/Will be attached: shot.png/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/admin/update-log/new-1/files' && init?.method === 'POST' && init.body instanceof FormData)).toBe(true))
+  })
+
+  it('refuses a file type that is not allowed before anything is sent', async () => {
+    serve(true)
+    render(<UpdateLogPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Add entry' }))
+    fireEvent.change(screen.getByLabelText(/Images or files/), { target: { files: [new File(['x'], 'run.exe')] } })
+    expect((await screen.findByRole('alert')).textContent).toMatch(/not supported/)
+  })
 })

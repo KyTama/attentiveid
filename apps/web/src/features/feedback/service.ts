@@ -61,7 +61,23 @@ export const listUpdateLog = () => request<{ data: UpdateLogEntry[]; removed?: U
 
 /** Without an id a new entry is added; with one, that entry's text is changed. */
 export const saveUpdateEntry = (entry: { title: string; detail: string; at?: string }, id?: string) =>
-  request(id ? `/api/admin/update-log/${id}` : '/api/admin/update-log', { method: id ? 'PUT' : 'POST', body: JSON.stringify(entry) })
+  request<{ id?: string }>(id ? `/api/admin/update-log/${id}` : '/api/admin/update-log', { method: id ? 'PUT' : 'POST', body: JSON.stringify(entry) })
+
+/** Attaches images or files to an entry; a copy also goes to Drive. */
+export const uploadUpdateFiles = (entryId: string, files: File[]) => {
+  const form = new FormData()
+  for (const file of files) form.append('files', file)
+  return request(`/api/admin/update-log/${entryId}/files`, { method: 'POST', body: form })
+}
+
+export const removeUpdateFile = (fileId: string) => request(`/api/admin/update-log/files/${fileId}`, { method: 'DELETE' })
+
+/** The bytes of an attached file (the request needs the sign-in, so a plain link would not work). */
+export async function fetchUpdateFile(fileId: string): Promise<Blob> {
+  const response = await fetch(`/api/admin/update-log/files/${fileId}`, { credentials: 'include', headers: getActiveAuthHeaders() })
+  if (!response.ok) throw new Error(`Berkas gagal dibuka (${response.status})`)
+  return response.blob()
+}
 
 export const removeUpdateEntry = (id: string) => request(`/api/admin/update-log/${id}`, { method: 'DELETE' })
 
