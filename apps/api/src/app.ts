@@ -21,6 +21,7 @@ import { createUpdateLogRoutes } from './routes/update-log.routes';
 import { createTestTrackingRoutes } from './routes/test-tracking.routes';
 import { createTestTrackingRepository, type TestTrackingRepository } from './repositories/test-tracking.repository';
 import { createUpdateLogRepository, type UpdateLogRepository } from './repositories/update-log.repository';
+import { createUpdateLogFilesRepository, type UpdateLogFilesRepository } from './repositories/update-log-files.repository';
 import { createEmailContactsRoutes } from './routes/email-contacts.routes';
 import { createEmailCampaignsRoutes, type EmailBulkSettings } from './routes/email-campaigns.routes';
 import { createEmailCampaignsRepository, type EmailCampaignsRepository } from './repositories/email-campaigns.repository';
@@ -74,6 +75,7 @@ export type AppDependencies = PublicContentDependencies & Partial<AuthDependenci
     prayersRepository?: PrayersRepository;
     feedbackRepository?: FeedbackRepository;
     updateLogRepository?: UpdateLogRepository;
+    updateLogFiles?: UpdateLogFilesRepository;
     testTrackingRepository?: TestTrackingRepository;
     feedbackSheet?: FeedbackSheet;
     emailContactsRepository?: EmailContactsRepository;
@@ -275,7 +277,9 @@ export const createApp = (dependencies: AppDependencies) => {
             .use(createUpdateLogRoutes({
                 tokenService: dependencies.tokenService,
                 userRepository: dependencies.userRepository,
-                repository: dependencies.updateLogRepository || createUpdateLogRepository(dependencies.db)
+                repository: dependencies.updateLogRepository || createUpdateLogRepository(dependencies.db),
+                files: dependencies.updateLogFiles || createUpdateLogFilesRepository(dependencies.db),
+                driveRequests: dependencies.driveRequests,
             }))
             .use(createFeedbackRoutes({
                 tokenService: dependencies.tokenService,

@@ -156,7 +156,22 @@ export interface UpdateLogEntry {
   source?: 'release' | 'manual'
   /** Who last changed a release's text in the portal, if anyone did. */
   editedBy?: string
+  /** Images and files attached by hand. */
+  files?: UpdateLogFile[]
 }
+
+/** A file attached to an entry of the update history (the bytes are fetched on their own). */
+export interface UpdateLogFile {
+  id: string
+  name: string
+  mimeType: string
+  size: number
+  /** True once a copy sits in Google Drive. */
+  inDrive: boolean
+}
+
+/** Most files one entry may hold. The size and type limits are the feedback ones. */
+export const UPDATE_FILES_MAX = 10
 
 /** What a person typed or changed in the portal. `commitId` is set when it belongs to a release. */
 export interface UpdateLogEdit {
