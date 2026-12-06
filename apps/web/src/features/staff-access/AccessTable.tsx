@@ -26,7 +26,7 @@ function Box({ checked, partial, disabled, label, onChange }: { checked: boolean
     <input
       aria-label={label}
       checked={checked}
-      className="size-[18px] shrink-0 cursor-pointer accent-navy-700 disabled:cursor-default disabled:opacity-60"
+      className="tick"
       disabled={disabled}
       onChange={(event) => onChange?.(event.target.checked)}
       ref={ref}

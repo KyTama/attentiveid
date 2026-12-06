@@ -22,6 +22,7 @@ import { INTERNAL_FOLDER, type DriveReports, type ReportFile } from '../services
 import { loadReportAssets, makeStandaloneReport } from '../services/mhcu-report-file';
 import type { MhcuOpsRepository } from '../repositories/mhcu-ops.repository';
 import type { MhcuSettings } from '../services/mhcu-settings';
+import { generatorData } from '../services/mhcu-generator-data';
 
 export interface AssessmentsRateLimit {
     max: number;
@@ -775,6 +776,32 @@ export const createAssessmentsRoutes = (dependencies: AssessmentsRoutesDependenc
             requireRole: ['admin'],
             body: t.Any(),
             detail: { tags: ['Assessments'], summary: "Set the psychologist's report price for a 'lanjutan' check-up (admin)" }
+        })
+        // The report generator page: the client's saved result by code, in the shape the generator reads. Staff only.
+        .get('/api/admin/assessments/by-code/:code/generator', async ({ params, set, currentUser }: any) => {
+            const code = String(params.code ?? '').trim().toUpperCase();
+            if (!/^AT-MHCU-\d{4}-\d{3,}$/.test(code)) {
+                set.status = 404;
+                return { status: 'notFound', message: 'Kode tidak ditemukan.' };
+            }
+            try {
+                const row = await repository.getByCode(code);
+                if (!row || row.instrument !== 'mhcu' || !canAccess(currentUser, row)) {
+                    set.status = 404;
+                    return { status: 'notFound', message: 'Kode tidak ditemukan.' };
+                }
+                await auditSafely({ actor: currentUser?.id ?? null, action: 'psychologist_report', submissionId: row.id, detail: 'generator' });
+                set.headers['cache-control'] = 'no-store';
+                const settings = dependencies.settings ? await dependencies.settings.get() : null;
+                return { status: 'success', data: generatorData(row), defaultPsychologistId: settings?.reportPsychologistId ?? '' };
+            } catch (error) {
+                logFailure('generator', error);
+                set.status = 503;
+                return { status: 'error', message: 'Data belum bisa dimuat.' };
+            }
+        }, {
+            requireRole: ['admin', 'psychologist'],
+            detail: { tags: ['Assessments'], summary: 'The saved result of one client for the report generator (staff)' }
         })
         .get('/api/admin/assessments/:id/report/:kind', async ({ params, query, set, currentUser }: any) => {
             if (!UUID.test(params.id) || (params.kind !== 'client' && params.kind !== 'psychologist')) {

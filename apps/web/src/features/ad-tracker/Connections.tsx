@@ -13,6 +13,63 @@ interface Loaded {
 const BASE = '/api/admin/ad-tracker/settings'
 type TextKey = 'careerMapUrl' | 'scriptUrl' | 'adAccountId' | 'businessId' | 'apiVersion' | 'reportRecipients' | 'pixelId' | 'testEventCode'
 
+/** Where each value comes from, in the order to fill them. */
+function Guide() {
+  const { tx } = useTx()
+  const steps: Array<[string, string]> = [
+    [
+      tx('Kunci pelacakan', 'Tracking key'),
+      tx('Di kotak Career Map, tekan "Buat kunci" dan salin kuncinya saat itu juga (hanya tampil sekali). Berikan kepada pengelola Google Script Career Map lewat jalur pribadi, bukan grup ramai. Mereka menaruhnya di Project Settings > Script properties dengan nama ATTENTIVE_TRACKING_KEY.', 'In the Career Map box, press "Create key" and copy it right away (it is shown once). Give it to whoever manages the Career Map Google Script through a private channel. They put it in Project Settings > Script properties under the name ATTENTIVE_TRACKING_KEY.'),
+    ],
+    [
+      tx('Alamat halaman tes', 'Test page address'),
+      tx('Sudah terisi https://careermap.attentiveid.com/. Alamat Google Script hanya catatan: tempel alamat web app (berakhir /exec) kalau mau menyimpannya di sini.', 'Already filled with https://careermap.attentiveid.com/. The Google Script address is only a note: paste the web app address (ending in /exec) if you want it kept here.'),
+    ],
+    [
+      tx('ID akun iklan', 'Ad account ID'),
+      tx('Buka Ads Manager. Di alamat browser ada "act=" diikuti deretan angka; angka itu ID akun iklan. Atau di Business Settings > Accounts > Ad accounts. Hanya angka (awalan "act_" dibuang otomatis).', 'Open Ads Manager. The browser address has "act=" followed by digits; those digits are the ad account ID. It is also under Business Settings > Accounts > Ad accounts. Digits only (a leading "act_" is removed for you).'),
+    ],
+    [
+      tx('ID bisnis', 'Business ID'),
+      tx('Opsional. Business Settings > Business info. Tidak dipakai untuk menarik angka, hanya catatan.', 'Optional. Business Settings > Business info. It is not needed to fetch numbers, only a note.'),
+    ],
+    [
+      tx('Token akses', 'Access token'),
+      tx('Buat sendiri, jangan kirim lewat chat. Business Settings > Users > System users > tambahkan pengguna sistem, beri akses ke akun iklan dengan izin lihat saja, lalu "Generate token", pilih aplikasi Meta Anda, centang hanya ads_read, dan salin. Butuh aplikasi di Meta for Developers; kalau belum ada, buat dulu. Tampilan Meta sering berubah, ikuti bantuan Meta bila beda.', 'Create it yourself and never send it in chat. Business Settings > Users > System users > add a system user, give it view-only access to the ad account, then "Generate token", pick your Meta app, tick only ads_read, and copy. It needs an app in Meta for Developers; make one first if there is none. Meta changes its screens often, so follow the Meta help pages if they differ.'),
+    ],
+    [
+      tx('Versi Graph API dan jadwal', 'Graph API version and schedule'),
+      tx('Biarkan v25.0 kecuali Meta menghentikannya (galat "Meta refused" menyebut versi). Jadwal "tiap 6 jam" mengambil angka saat halaman ini dibuka.', 'Leave v25.0 unless Meta retires it (a "Meta refused" error names the version). "Every 6 hours" fetches the numbers when this page is opened.'),
+    ],
+    [
+      tx('Simpan lalu uji', 'Save, then test'),
+      tx('Tekan Simpan, lalu "Tes sambungan dan ambil angka". Berhasil bila muncul nama akun dan mata uangnya. Gagal? Periksa tab Kesehatan data.', 'Press Save, then "Test connection and fetch". It worked when the account name and currency appear. If not, look at the Data health tab.'),
+    ],
+    [
+      tx('Aturan keputusan', 'Decision rules'),
+      tx('Target biaya per tes selesai: batas Rp untuk satu tes selesai. "Biaya minimum" berapa kali target yang harus terpakai sebelum iklan diberi label Lanjutkan, Pantau, atau Hentikan.', 'Target cost per finished test: the Rp limit for one finished test. "Spend needed" is how many times the target must be spent before an ad is labelled Keep, Watch or Stop.'),
+    ],
+    [
+      tx('Di setiap iklan', 'On every ad'),
+      tx('Di Ads Manager, buka iklan > Edit > bagian Destination/Tracking > "URL parameters", tempel teks URL parameters di bawah. Tanpa ini, tes selesai tidak bisa dikaitkan ke iklan.', 'In Ads Manager, open the ad > Edit > Destination/Tracking > "URL parameters" and paste the URL parameters text below. Without it a finished test cannot be tied to an ad.'),
+    ],
+    [
+      tx('Kotak "Disimpan untuk nanti"', 'The "Saved for later" box'),
+      tx('Boleh dikosongkan. Isiannya hanya disimpan; belum ada e-mail, Pixel, atau Conversions API yang dikirim.', 'May stay empty. Entries are only saved; no e-mail, Pixel or Conversions API is sent yet.'),
+    ],
+  ]
+  return (
+    <details className={card} open>
+      <summary className="cursor-pointer text-sm font-bold text-slate-900">{tx('Panduan mengisi halaman ini', 'How to fill this page')}</summary>
+      <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-slate-700">
+        {steps.map(([name, text]) => (
+          <li className="break-words" key={name}><span className="font-semibold text-slate-900">{name}.</span> {text}</li>
+        ))}
+      </ol>
+    </details>
+  )
+}
+
 /** Every value the tracker needs, typed in here. Owner accounts only (the server enforces it). */
 export function Connections({ onChanged }: { onChanged: () => void }) {
   const { tx } = useTx()
@@ -103,6 +160,7 @@ export function Connections({ onChanged }: { onChanged: () => void }) {
   return (
     <form className="space-y-4" onSubmit={save}>
       <p className="text-sm text-slate-600">{tx('Token disimpan terenkripsi dan tidak pernah ditampilkan lagi.', 'Tokens are stored encrypted and never shown again.')}</p>
+      <Guide />
       <div className="grid gap-3 md:grid-cols-2">
         <fieldset className={`${card} space-y-3`}>
           <legend className="sr-only">Career Map</legend>
