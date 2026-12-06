@@ -136,6 +136,21 @@ describe.skipIf(!reachable)('staff account management against a real database', 
     expect((await call('GET', '/api/admin/users', staffToken)).status).toBe(403)
   })
 
+  it('starts a new psychologist account report-only, until a superadmin gives the full role', async () => {
+    const boss = await makeUser('new-psy-boss', 'superadmin')
+    const admin = await makeUser('new-psy-admin', 'admin')
+    const body = { email: 'new-psy@attentive.id', name: 'New Psy', password: 'a-long-first-password', role: 'psychologist', permissions: { users: 'CRUD' } }
+
+    expect((await call('POST', '/api/admin/users', await tokenFor(admin.id), body)).status).toBe(200)
+    const [created] = await db.select().from(schema.users).where(eq(schema.users.email, body.email))
+    expect(created.role).toBe('custom')
+    expect(created.permissions).toEqual({})
+
+    expect((await call('PUT', `/api/admin/users/${created.id}/access`, await tokenFor(boss.id), { role: 'psychologist' })).status).toBe(200)
+    const [full] = await db.select().from(schema.users).where(eq(schema.users.id, created.id))
+    expect(full.role).toBe('psychologist')
+  })
+
   it('never leaves the site without an active superadmin, even when two remove each other at once', async () => {
     const first = await makeUser('first-super', 'superadmin')
     const second = await makeUser('second-super', 'superadmin')

@@ -154,7 +154,7 @@ export function UsersManagementPage() {
       })
       const json = await res.json()
       if (res.ok && json.status === 'success') {
-        setFeedback({ type: 'success', message: 'Staff baru berhasil ditambahkan!' })
+        setFeedback({ type: 'success', message: newRole === 'psychologist' ? 'Psikolog baru ditambahkan dengan akses Laporan MHCU saja.' : 'Staff baru berhasil ditambahkan!' })
         setIsAddModalOpen(false)
         // Reset form
         setNewName('')
@@ -508,6 +508,11 @@ export function UsersManagementPage() {
                       {/* only a superadmin can create another superadmin (the server enforces this too) */}
                       {currentUser?.role === 'superadmin' && <option value="superadmin">Superadmin</option>}
                     </select>
+                    {newRole === 'psychologist' && (
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        Akun psikolog baru hanya mendapat Overview, Laporan MHCU, dan Pengaturan Akun. Super admin bisa menambah akses di Peran &amp; Akses.
+                      </p>
+                    )}
                   </div>
 
                   {newRole === 'psychologist' && (

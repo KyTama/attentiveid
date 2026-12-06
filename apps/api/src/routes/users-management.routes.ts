@@ -5,7 +5,7 @@ import type { AuthTokenService, AuthUserRepository } from './auth';
 import { hashPassword } from '../repositories/users.repository';
 import { db as defaultDb } from '../db';
 import { users, psychologists, userRefreshTokens } from '../db/schema';
-import { canAssignRole, canChangeAccess, canManageAccount, MIN_STAFF_PASSWORD_LENGTH } from '../security/user-management-policy';
+import { canAssignRole, canChangeAccess, canManageAccount, MIN_STAFF_PASSWORD_LENGTH, roleForNewAccount } from '../security/user-management-policy';
 import { isOwnerEmail as defaultIsOwnerEmail } from '../security/owner';
 import { sanitizePermissions, type UserRole } from '@attentiveid/shared';
 
@@ -122,7 +122,7 @@ export const createUsersManagementRoutes = (dependencies: UsersManagementDepende
                         email,
                         name: body.name.trim(),
                         passwordHash,
-                        role: body.role,
+                        role: roleForNewAccount(body.role),
                         permissions: body.role === 'custom' ? sanitizePermissions(body.permissions) : {},
                         psychologistId: body.psychologistId || null,
                         status: 'active'
