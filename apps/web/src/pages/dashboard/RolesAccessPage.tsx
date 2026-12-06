@@ -21,7 +21,8 @@ interface Draft {
   isOwner: boolean
 }
 
-const newDraft = (): Draft => ({ id: null, name: '', email: '', password: '', role: 'psychologist', builtIn: 'psychologist', permissions: {}, psychologistId: '', isSelf: false, isOwner: false })
+// A new account starts report-only (custom, nothing ticked): that is how a new psychologist begins.
+const newDraft = (): Draft => ({ id: null, name: '', email: '', password: '', role: 'custom', builtIn: 'admin', permissions: {}, psychologistId: '', isSelf: false, isOwner: false })
 
 const field = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-navy-700 focus:ring-2 focus:ring-navy-700/20 focus:outline-none disabled:bg-slate-100 disabled:text-slate-600'
 const primary = 'inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-lg bg-navy-700 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50'
@@ -176,7 +177,7 @@ export function RolesAccessPage() {
               </div>
               {custom ? null : (
                 <select aria-label={tx('Peran', 'Role')} className={`${field} sm:w-56`} disabled={locked} onChange={(e) => change({ role: e.target.value as BuiltInRole, builtIn: e.target.value as BuiltInRole })} value={draft.role}>
-                  {(['superadmin', 'admin', 'psychologist'] as const).map((role) => <option key={role} value={role}>{roleName(role)}</option>)}
+                  {(draft.id ? (['superadmin', 'admin', 'psychologist'] as const) : (['superadmin', 'admin'] as const)).map((role) => <option key={role} value={role}>{roleName(role)}</option>)}
                 </select>
               )}
               {linksProfile ? (
@@ -187,6 +188,7 @@ export function RolesAccessPage() {
               ) : null}
             </div>
             {custom ? <p className="text-xs text-slate-500">{tx('Tanpa centang, akun hanya mendapat halaman yang selalu aktif: Overview, Laporan MHCU, dan Pengaturan Akun.', 'With nothing ticked, the account only gets the always-on pages: Overview, MHCU Report and Account Settings.')}</p> : null}
+            {draft.id ? null : <p className="text-xs text-slate-500">{tx('Psikolog baru: biarkan Peran custom tanpa centang dan pilih profilnya. Akses Psikolog penuh bisa diberikan setelah akun dibuat, lewat Atur akses.', 'New psychologist: leave Custom role with nothing ticked and pick the profile. Full Psychologist access can be given after the account exists, through Edit access.')}</p>}
             <AccessTable builtIn={draft.role === 'custom' ? null : draft.role} onChange={(permissions) => change({ permissions })} permissions={draft.permissions} />
           </section>
         </div>

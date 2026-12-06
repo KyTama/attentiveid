@@ -29,6 +29,13 @@ export const canAssignRole = (actor: Actor, role: UserRole): Decision => {
   return allowed
 }
 
+/**
+ * The role a new account is saved with. A new psychologist starts report-only: a custom account with nothing ticked,
+ * which gets just the always-on pages (Overview, MHCU Report, Account Settings). Full psychologist access is given
+ * afterwards by a superadmin, through the access change.
+ */
+export const roleForNewAccount = (requested: UserRole): UserRole => (requested === 'psychologist' ? 'custom' : requested)
+
 /** May this person change the role (and custom boxes) of an existing account? */
 export const canChangeAccess = (actor: Actor, target: Target, targetIsOwner: boolean): Decision => {
   if (actor.role !== 'superadmin') return { ok: false, status: 403, message: 'Hanya superadmin yang dapat mengubah peran akun.' }

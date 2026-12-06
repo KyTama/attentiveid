@@ -80,6 +80,25 @@ describe('Roles & Access page', () => {
     expect(JSON.parse(String(init?.body))).toEqual({ role: 'custom', permissions: { prayers: 'RD' }, psychologistId: null })
   }, 30000)
 
+  it('starts a new account report-only, and offers the full Psychologist role only after it exists', async () => {
+    const user = userEvent.setup()
+    const fetchMock = open('/dashboard/roles', boss)
+    await user.click(await screen.findByRole('button', { name: 'Add user' }, { timeout: 15000 }))
+    expect(screen.getByRole('button', { name: 'Custom role' }).getAttribute('aria-pressed')).toBe('true')
+    await user.type(screen.getByRole('textbox', { name: /Full name/ }), 'Rina')
+    await user.type(screen.getByRole('textbox', { name: /Email/ }), 'rina@attentive.id')
+    await user.type(screen.getByLabelText(/First password/), 'a-long-first-password')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST' && String(init.body).includes('rina@'))).toBe(true))
+    const [, init] = fetchMock.mock.calls.find(([, call]) => call?.method === 'POST' && String(call.body).includes('rina@'))!
+    expect(JSON.parse(String(init?.body))).toMatchObject({ role: 'custom', permissions: {} })
+
+    await user.click(await screen.findByRole('button', { name: 'Add user' }))
+    await user.click(screen.getByRole('button', { name: 'Default role' }))
+    const options = within(screen.getByRole('combobox', { name: 'Role' })).getAllByRole('option').map((option) => option.textContent)
+    expect(options).toEqual(['Super admin', 'Administrator'])
+  }, 60000)
+
   it('does not let you change your own role', async () => {
     const user = userEvent.setup()
     open('/dashboard/roles', boss)
