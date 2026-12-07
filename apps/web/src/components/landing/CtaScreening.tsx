@@ -23,7 +23,7 @@ export const CtaScreening = () => {
             size="lg"
             className="bg-primary hover:bg-primary/90 text-secondary font-bold rounded-full px-10 py-6 text-lg cursor-pointer transition-transform hover:scale-105"
           >
-            <a href="https://booking.attentiveid.com/" target="_blank" rel="noopener noreferrer">
+            <a href="https://attentiveid.com/booking" target="_blank" rel="noopener noreferrer">
               {buttonText}
             </a>
           </Button>

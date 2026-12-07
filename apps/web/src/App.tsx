@@ -46,6 +46,8 @@ import { SciBriefPage } from './pages/SciBriefPage'
 import { SciBriefDetailPage } from './pages/SciBriefDetailPage'
 import { BookingPage } from './pages/BookingPage'
 import { captureAttribution } from './features/booking/attribution'
+import { fromGoogleAd, loadGoogleTag } from './features/tracking/google-tag'
+import { BookingThankYouPage } from './pages/BookingThankYouPage'
 import { DashboardOverviewPage } from './pages/dashboard/DashboardOverviewPage'
 import { LandingCmsPage } from './pages/dashboard/LandingCmsPage'
 import { TestimonialsCmsPage } from './pages/dashboard/TestimonialsCmsPage'
@@ -114,6 +116,7 @@ export function AppRoutes({
 
         {/* Native Consultation Booking Wizard (No Public Navbar/Footer Chrome) */}
         <Route path="/booking" element={<BookingPage />} />
+        <Route path="/booking/thank-you" element={<BookingThankYouPage />} />
 
         {/* Obscured Staff Authentication Gate (Decommissioned /login) */}
         <Route path="portal-gate" element={<LoginPage />} />
@@ -418,6 +421,8 @@ function App() {
 
   useEffect(() => {
     captureAttribution()
+    // A visit from a Google ad: load the tag on the landing page too, so a later booking can be tied to the click.
+    if (fromGoogleAd(window.location.search) && !window.location.pathname.startsWith('/dashboard')) void loadGoogleTag()
   }, [])
 
   useEffect(() => {

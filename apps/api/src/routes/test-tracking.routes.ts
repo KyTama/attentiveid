@@ -117,6 +117,12 @@ export const createTestTrackingRoutes = (dependencies: TestTrackingRoutesDepende
 
     return new Elysia()
         .use(roleGuard)
+        // The public pages ask which Google tag to load. Both values are visible in any page that uses the tag.
+        .get('/api/content/google-tag', async ({ set }: any) => {
+            set.headers['cache-control'] = 'public, max-age=60';
+            const settings = settingsFrom(await repository.readSettings());
+            return { id: settings.googleTagId, label: settings.googleConversionLabel };
+        }, { detail: { tags: ['Ad tracker'], summary: 'Google tag of the public pages' } })
         // Called by the test system's own server, only after it has saved a finished test. Safe to repeat.
         .post('/api/hooks/test-completion', async ({ body, headers, set }: any) => {
             const refused = await refuse(String(headers['x-tracking-key'] ?? ''), set);

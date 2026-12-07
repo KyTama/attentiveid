@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo } from 'react'
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { AlertTriangle, CheckCircle2, ExternalLink, MessageCircle, Phone } from 'lucide-react'
 import {
@@ -31,6 +31,7 @@ import {
 import { INTERACTIVE_SPRING } from '@/lib/motion'
 import { captureAttribution, type Attribution } from '../attribution'
 import { BOOKING_TEXT, TERMS_CONTENT, type BookingLang } from '../booking-i18n'
+import { openThankYou, rememberBooking } from '../done'
 import { fetchBookingPsychologists, submitPublicBooking } from '../service'
 import { COUNTRIES, getCityLabel, getGmtOffset, localToWib } from '../timezone-data'
 import { MobileBrand } from './BrandPanel'
@@ -221,10 +222,8 @@ export function BookingForm({
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [utm] = useState<Attribution>(() => captureAttribution())
-  const [confirmation, setConfirmation] = useState<{
-    bookingCode: string
-    waUrl: string
-  } | null>(null)
+  // A sent booking leaves for the thank-you page; until it does, a second press must not send it again.
+  const sent = useRef(false)
 
   const [catalog, setCatalog] = useState<BookingPsychologistCatalogItem[]>([])
   const [catalogLoading, setCatalogLoading] = useState(true)
@@ -592,20 +591,12 @@ export function BookingForm({
         // ignore storage clear error
       }
 
-      setConfirmation({
-        bookingCode: result.data.bookingCode,
-        waUrl,
-      })
-      goTo(7)
+      sent.current = true
+      rememberBooking({ bookingCode: result.data.bookingCode, waUrl })
+      openThankYou()
     } finally {
       setSubmitting(false)
     }
-  }
-
-  const resetBooking = () => {
-    setConfirmation(null)
-    setData({ ...INITIAL_DATA })
-    goTo(1)
   }
 
   const genderOpts = [
@@ -735,14 +726,6 @@ export function BookingForm({
                   cityLabel={cityLabelCurrent}
                   fmtSchedule={fmtScheduleReview}
                   isNewClient={isNewClient}
-                />
-              )}
-              {step === 7 && (
-                <Step7
-                  t={t}
-                  bookingCode={confirmation?.bookingCode ?? ''}
-                  waUrl={confirmation?.waUrl ?? '#'}
-                  onReset={resetBooking}
                 />
               )}
             </motion.div>
@@ -1575,7 +1558,8 @@ function Step6({
   )
 }
 
-function Step7({
+/** The "booking received" panel, shown on the thank-you page. */
+export function BookingSent({
   t,
   bookingCode,
   waUrl,

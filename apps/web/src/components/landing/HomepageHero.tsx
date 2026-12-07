@@ -552,7 +552,7 @@ export function HomepageHero() {
       title: t('homepage.campaigns.booking.title'),
       description: t('homepage.campaigns.booking.description'),
       cta: t('homepage.campaigns.booking.cta'),
-      url: 'https://booking.attentiveid.com/',
+      url: 'https://attentiveid.com/booking',
     },
   ]
 

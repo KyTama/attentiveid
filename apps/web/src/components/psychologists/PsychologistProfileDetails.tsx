@@ -86,7 +86,7 @@ export function PsychologistProfileDetails({ psychologist }: PsychologistProfile
                 <MessageCircle aria-hidden="true" size={19} />{t('routes.profile.bookingAction')}
               </motion.a>
               <motion.a
-                href="https://booking.attentiveid.com/"
+                href="https://attentiveid.com/booking"
                 target="_blank"
                 rel="noopener noreferrer"
                 transition={INTERACTIVE_SPRING}

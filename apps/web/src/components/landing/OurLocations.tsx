@@ -148,7 +148,7 @@ export function OurLocations() {
                   {isOpeningSoon ? (
                     <motion.a
                       className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-secondary px-5 py-3 text-sm font-semibold text-white shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 cursor-pointer"
-                      href="https://booking.attentiveid.com/"
+                      href="https://attentiveid.com/booking"
                       target="_blank"
                       rel="noopener noreferrer"
                       transition={INTERACTIVE_SPRING}
@@ -161,7 +161,7 @@ export function OurLocations() {
                   ) : (
                     <motion.a
                       className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-secondary px-5 py-3 text-sm font-semibold text-white shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 cursor-pointer"
-                      href="https://booking.attentiveid.com/"
+                      href="https://attentiveid.com/booking"
                       target="_blank"
                       rel="noopener noreferrer"
                       transition={INTERACTIVE_SPRING}
