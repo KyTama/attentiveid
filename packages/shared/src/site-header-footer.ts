@@ -90,7 +90,7 @@ export const DEFAULT_HEADER_FOOTER: HeaderFooterSettings = {
       { id: 'locations', visible: true, label: both('Lokasi', 'Locations'), url: '/#locations', children: [] },
       { id: 'faq', visible: true, label: both('Tanya jawab', 'FAQ'), url: '/#faq', children: [] },
     ],
-    cta: { visible: true, label: both('Konsultasi sekarang', 'Plan a session'), url: 'https://booking.attentiveid.com/' },
+    cta: { visible: true, label: both('Konsultasi sekarang', 'Plan a session'), url: 'https://attentiveid.com/booking' },
   },
   footer: {
     statement: both(

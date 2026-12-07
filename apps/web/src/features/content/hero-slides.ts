@@ -108,7 +108,7 @@ export const DEFAULT_HERO_SLIDES: HeroSlideItem[] = [
       en: 'Jakarta · BSD · Malang · Online video counseling',
     },
     primaryCta: { id: 'Jadwalkan konsultasi', en: 'Book consultation' },
-    primaryCtaUrl: 'https://booking.attentiveid.com/',
+    primaryCtaUrl: 'https://attentiveid.com/booking',
     secondaryCta: { id: 'Lihat layanan', en: 'Explore services' },
     secondaryCtaUrl: '/psychologists',
   },
@@ -133,7 +133,7 @@ export const DEFAULT_HERO_SLIDES: HeroSlideItem[] = [
     primaryCta: { id: 'Lihat ruang kami', en: 'See our space' },
     primaryCtaUrl: '#locations',
     secondaryCta: { id: 'Jadwalkan sesi', en: 'Book a session' },
-    secondaryCtaUrl: 'https://booking.attentiveid.com/',
+    secondaryCtaUrl: 'https://attentiveid.com/booking',
   },
   {
     id: 'hero-slide-3',
@@ -196,7 +196,7 @@ export const DEFAULT_HERO_SLIDES: HeroSlideItem[] = [
     primaryCta: { id: 'Kenali Ella', en: 'Get to know Ella' },
     primaryCtaUrl: '/psychologists/gisella',
     secondaryCta: { id: 'Konsultasi dengan Ella', en: 'Book with Ella' },
-    secondaryCtaUrl: 'https://booking.attentiveid.com/',
+    secondaryCtaUrl: 'https://attentiveid.com/booking',
   },
 ]
 

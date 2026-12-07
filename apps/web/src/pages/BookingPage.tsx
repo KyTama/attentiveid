@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { captureAttribution } from '@/features/booking/attribution'
+import { loadGoogleTag } from '@/features/tracking/google-tag'
 import type { BookingLang } from '@/features/booking/booking-i18n'
 import { BookingForm, type BookingPrefillParams } from '@/features/booking/components/BookingForm'
 import { BrandPanel } from '@/features/booking/components/BrandPanel'
@@ -65,6 +66,7 @@ export function BookingPage() {
   useEffect(() => {
     captureAttribution()
     initMetaPixelSafe()
+    void loadGoogleTag()
     document.title =
       lang === 'en'
         ? 'Consultation Booking | Attentive.id'

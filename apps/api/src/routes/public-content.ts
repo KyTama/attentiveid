@@ -1,3 +1,4 @@
+import { moveBookingLinks } from '@attentiveid/shared';
 import { Elysia, t } from 'elysia';
 import path from 'node:path';
 import { stripHiddenHeroParts, trimPublicTestimonials } from '@attentiveid/shared';
@@ -85,7 +86,7 @@ export const createPublicContentRoutes = (dependencies: PublicContentDependencie
 })
     .get('/api/content/landing', async () => ({
         status: 'found' as const,
-        landing: trimPublicTestimonials(stripHiddenHeroParts(await dependencies.landingRepository.getPublished()))
+        landing: moveBookingLinks(trimPublicTestimonials(stripHiddenHeroParts(await dependencies.landingRepository.getPublished())))
     }))
     .get('/api/content/og-image', async ({ set }) => {
         try {

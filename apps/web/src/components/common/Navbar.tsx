@@ -102,7 +102,7 @@ export function Navbar() {
                         size="sm"
                         className="btn-primary shrink-0"
                     >
-                        <a href="https://booking.attentiveid.com/" target="_blank" rel="noopener noreferrer">
+                        <a href="https://attentiveid.com/booking" target="_blank" rel="noopener noreferrer">
                             {t('nav.headerCta')}
                         </a>
                     </Button>
@@ -134,7 +134,7 @@ export function Navbar() {
                                     className="btn-primary w-full mt-2"
                                 >
                                     <a
-                                        href="https://booking.attentiveid.com/"
+                                        href="https://attentiveid.com/booking"
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         onClick={() => setMobileOpen(false)}

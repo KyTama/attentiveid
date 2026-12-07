@@ -78,7 +78,7 @@ export function PsychologistProfileHero({ psychologist }: PsychologistProfileHer
               </motion.a>
 
               <motion.a
-                href="https://booking.attentiveid.com/"
+                href="https://attentiveid.com/booking"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex min-h-11 items-center justify-center rounded-md border border-secondary/25 bg-white px-4 py-3 text-sm font-semibold text-secondary outline-none shadow-2xs hover:bg-[#faf7f2] focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 cursor-pointer"

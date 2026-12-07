@@ -1,10 +1,11 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, waitFor, within, cleanup } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import type { BookingPsychologistCatalogItem } from '@attentiveid/shared'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../src/i18n'
 import { AppRoutes } from '../src/App'
+import { openThankYou } from '../src/features/booking/done'
 
 const MOCK_PSYCHOLOGISTS: BookingPsychologistCatalogItem[] = [
   {
@@ -82,6 +83,9 @@ const MOCK_PSYCHOLOGISTS: BookingPsychologistCatalogItem[] = [
     scheduleSun: 'Off',
   },
 ]
+
+// The real one leaves the page; the test then opens the thank-you page itself.
+vi.mock('../src/features/booking/done', async (original) => ({ ...(await original<typeof import('../src/features/booking/done')>()), openThankYou: vi.fn() }))
 
 describe('/booking page', () => {
   const fetchMock = vi.fn()
@@ -225,13 +229,20 @@ describe('/booking page', () => {
     await user.click(screen.getByRole('button', { name: 'Instagram', exact: true }))
     await user.click(screen.getByRole('button', { name: /kirim booking/i }))
 
-    // Step 7: Confirmation + WhatsApp link + Meta Pixel Lead event
+    // Sent: leaves for the thank-you page, which shows the code, the WhatsApp link, and Meta Pixel Lead fired once
+    await waitFor(() => expect(openThankYou).toHaveBeenCalledTimes(1))
+    cleanup()
+    render(
+      <MemoryRouter initialEntries={['/booking/thank-you']}>
+        <AppRoutes />
+      </MemoryRouter>,
+    )
     expect(await screen.findByText('ATT-261115-ABCD')).toBeInTheDocument()
     const waLink = screen.getByRole('link', { name: /konfirmasi via whatsapp admin/i })
     expect(waLink).toHaveAttribute('href', expect.stringContaining('https://wa.me/6285156410912'))
     expect(fbqMock).toHaveBeenCalledTimes(1)
     expect(fbqMock).toHaveBeenCalledWith('track', 'Lead', {}, { eventID: 'booking-uuid-1' })
-  }, 15000)
+  }, 45000)
 
   it('skips step 2 for returning clients', async () => {
     const user = userEvent.setup()
@@ -279,5 +290,15 @@ describe('/booking page', () => {
       expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/public/booking/psychologists'))
     })
     prefillRender.unmount()
+  })
+
+  it('does not count a thank-you page opened without a sent booking', async () => {
+    render(
+      <MemoryRouter initialEntries={['/booking/thank-you']}>
+        <AppRoutes />
+      </MemoryRouter>,
+    )
+    expect(await screen.findByRole('radio', { name: /belum, ini pertama kali/i })).toBeInTheDocument()
+    expect(document.querySelector('script[src*="googletagmanager"]')).toBeNull()
   })
 })

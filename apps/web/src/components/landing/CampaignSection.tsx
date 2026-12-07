@@ -51,7 +51,7 @@ export function CampaignSection() {
       description: t('homepage.campaigns.booking.description'),
       perks: t('homepage.campaigns.booking.perks', { returnObjects: true }) as string[],
       cta: t('homepage.campaigns.booking.cta'),
-      href: 'https://booking.attentiveid.com/',
+      href: 'https://attentiveid.com/booking',
       icon: CalendarCheck2,
       accentColor: {
         badge: 'bg-secondary/10 text-secondary border-secondary/20',

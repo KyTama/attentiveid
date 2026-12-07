@@ -101,7 +101,7 @@ export const DEFAULT_FLOATING_BAR: FloatingBarSettings = {
   },
   items: [
     { id: 'free-session', visible: true, label: { id: 'Sesi Gratis Pertama', en: '1st Free Session' }, icon: 'gift', url: 'https://free-session.attentiveid.com', highlight: true },
-    { id: 'booking', visible: true, label: { id: 'Booking Langsung', en: 'Direct Booking' }, icon: 'calendar', url: 'https://booking.attentiveid.com/', highlight: false },
+    { id: 'booking', visible: true, label: { id: 'Booking Langsung', en: 'Direct Booking' }, icon: 'calendar', url: 'https://attentiveid.com/booking', highlight: false },
     { id: 'personality-test', visible: true, label: { id: 'Tes Kepribadian Gratis', en: 'Free Personality Test' }, icon: 'clipboard', url: 'https://big10.attentiveid.com/', highlight: false },
   ],
 }

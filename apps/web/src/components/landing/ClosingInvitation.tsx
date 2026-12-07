@@ -40,7 +40,7 @@ export function ClosingInvitation() {
           <p className="mt-5 max-w-xl text-base leading-relaxed font-[450] text-white/90 sm:text-lg">{managed?.section.description[managed.locale] ?? t('homepage.closing.description')}</p>
           <div className="mt-9 flex flex-col gap-3 sm:flex-row">
             <motion.a
-              href="https://booking.attentiveid.com/"
+              href="https://attentiveid.com/booking"
               target="_blank"
               rel="noopener noreferrer"
               transition={INTERACTIVE_SPRING}
