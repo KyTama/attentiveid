@@ -19,6 +19,8 @@ import { createPrayersRoutes } from './routes/prayers.routes';
 import { createFeedbackRoutes } from './routes/feedback.routes';
 import { createUpdateLogRoutes } from './routes/update-log.routes';
 import { createTestTrackingRoutes } from './routes/test-tracking.routes';
+import { createBookingNotifier } from './services/booking-notice';
+import { changeAdSettings, DEFAULT_AD_SETTINGS } from '@attentiveid/shared';
 import { createTestTrackingRepository, type TestTrackingRepository } from './repositories/test-tracking.repository';
 import { createUpdateLogRepository, type UpdateLogRepository } from './repositories/update-log.repository';
 import { createUpdateLogFilesRepository, type UpdateLogFilesRepository } from './repositories/update-log-files.repository';
@@ -148,7 +150,16 @@ export const createApp = (dependencies: AppDependencies) => {
         .use(createSitemapRoutes({ db: dependencies.db, siteOrigin: dependencies.frontendOrigin }))
         .use(createBookingPublicRoutes({
             bookingRepository,
-            triggerOutboxDrain: dependencies.triggerOutboxDrain
+            triggerOutboxDrain: dependencies.triggerOutboxDrain,
+            notifyStaff: createBookingNotifier(dependencies.mailer, async () => {
+                // The address is typed in the portal (Ad Tracker > Connections); an unreadable setting falls back to the team inbox.
+                try {
+                    const stored = await (dependencies.testTrackingRepository || createTestTrackingRepository(dependencies.db)).readSettings();
+                    return changeAdSettings(DEFAULT_AD_SETTINGS, JSON.parse(stored.settings ?? '{}')).settings.bookingNotifyEmail;
+                } catch {
+                    return DEFAULT_AD_SETTINGS.bookingNotifyEmail;
+                }
+            })
         }))
         .get('/ready', () => ({ status: 'ready', service: 'attentiveid-api' }), {
             detail: {

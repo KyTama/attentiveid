@@ -210,6 +210,8 @@ export interface AdTrackerSettings {
   googleTagId: string
   /** The conversion label of the booking conversion, when Google Ads gives one. */
   googleConversionLabel: string
+  /** Who is e-mailed about a new booking from the site (comma separated); empty = nobody. */
+  bookingNotifyEmail: string
 }
 
 export const DEFAULT_AD_SETTINGS: AdTrackerSettings = {
@@ -227,6 +229,7 @@ export const DEFAULT_AD_SETTINGS: AdTrackerSettings = {
   testEventCode: '',
   googleTagId: '',
   googleConversionLabel: '',
+  bookingNotifyEmail: 'contact@attentiveid.com',
 }
 
 export const AD_SECRETS = ['metaToken', 'capiToken'] as const
@@ -265,6 +268,7 @@ export function changeAdSettings(current: AdTrackerSettings, change: unknown): {
   apply('pixelId', string(digits))
   apply('testEventCode', string((value) => /^[A-Za-z0-9]{0,40}$/.test(value)))
   apply('googleTagId', string((value) => value === '' || GOOGLE_TAG_ID.test(value)))
+  apply('bookingNotifyEmail', string((value) => value === '' || (value.length <= 500 && value.split(',').every((item) => EMAIL.test(item.trim())))))
   apply('googleConversionLabel', string((value) => value === '' || GOOGLE_CONVERSION_LABEL.test(value)))
   return { settings, invalid }
 }

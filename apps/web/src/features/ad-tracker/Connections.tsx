@@ -11,7 +11,7 @@ interface Loaded {
 }
 
 const BASE = '/api/admin/ad-tracker/settings'
-type TextKey = 'careerMapUrl' | 'scriptUrl' | 'adAccountId' | 'businessId' | 'apiVersion' | 'reportRecipients' | 'pixelId' | 'testEventCode' | 'googleTagId' | 'googleConversionLabel'
+type TextKey = 'careerMapUrl' | 'scriptUrl' | 'adAccountId' | 'businessId' | 'apiVersion' | 'reportRecipients' | 'pixelId' | 'testEventCode' | 'googleTagId' | 'googleConversionLabel' | 'bookingNotifyEmail'
 
 /** Where each value comes from, in the order to fill them. */
 function Guide() {
@@ -209,6 +209,7 @@ export function Connections({ onChanged }: { onChanged: () => void }) {
           <p className="text-xs text-slate-600">{tx('Setelah booking terkirim, pengunjung masuk ke attentiveid.com/booking/thank-you. Isi ID tag supaya Google bisa menghitungnya.', 'After a booking is sent the visitor lands on attentiveid.com/booking/thank-you. Enter the tag ID so Google can count it.')}</p>
           {input('googleTagId', tx('ID tag Google (AW-…)', 'Google tag ID (AW-…)'), 'AW-123456789')}
           {input('googleConversionLabel', tx('Label konversi (opsional)', 'Conversion label (optional)'), 'AbC-D_efGh12')}
+          {input('bookingNotifyEmail', tx('E-mail pemberitahuan booking baru (pisahkan dengan koma; kosong = tidak ada)', 'E-mail told about new bookings (separate with commas; empty = nobody)'), 'contact@attentiveid.com')}
         </fieldset>
         <fieldset className={`${card} space-y-3`}>
           <legend className="sr-only">{tx('Aturan', 'Rules')}</legend>
