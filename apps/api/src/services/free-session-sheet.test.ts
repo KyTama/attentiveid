@@ -36,9 +36,15 @@ describe('free session sheet rows', () => {
 
   it('fills the sheet columns in the sheet order, leaves columns the form does not collect empty, and neutralises formulas', () => {
     const row = alignFreeSessionRow(HEADERS, record())
-    expect(row.slice(0, 9)).toEqual(['9859e91ae3c0', '2026-10-01T09:13:09+07:00', 'Ervina Rahayu', '29', 'Perempuan', '87880406066', 'ervina@example.com', 'hubungan', 'Masalah hubungan / keluarga'])
+    expect(row.slice(0, 9)).toEqual(['9859e91ae3c0', '2026-10-01T09:13:09+07:00', 'Ervina Rahayu', 29, 'Perempuan', '87880406066', 'ervina@example.com', 'hubungan', 'Masalah hubungan / keluarga'])
     expect(row[9]).toBe("'=HYPERLINK(\"http://evil\")")
     expect(row.slice(10)).toEqual(['Ya', '', '', ''])
+  })
+
+  it('sends age, sessions and fee as numbers, keeps the phone number as text, and leaves unanswered ones empty', () => {
+    const headers = ['Umur', 'Nomor WhatsApp', 'Perkiraan sesi lanjutan', 'Biaya per sesi lanjutan (Rp)']
+    expect(alignFreeSessionRow(headers, record({ phone: '081234567890', planSessions: 8, planFee: 200_000 }))).toEqual([29, '081234567890', 8, 200000])
+    expect(alignFreeSessionRow(headers, record({ phone: '081234567890' }))).toEqual([29, '081234567890', '', ''])
   })
 
   it('follows a re-ordered or truncated header row', () => {
@@ -152,8 +158,8 @@ describe('appendFreeSessionRecords', () => {
     expect(append.body.values[0].slice(14)).toEqual([
       'Akan melanjutkan',
       "'=CMD()",
-      '6',
-      '150000',
+      6,
+      150000,
       "'=CMD()",
       'Ya',
       'ID',
@@ -179,8 +185,8 @@ describe('appendFreeSessionRecords', () => {
     expect(append.body.values[0].slice(14)).toEqual([
       'Akan mempertimbangkan',
       'Mulai konseling rutin',
-      '4',
-      '200000',
+      4,
+      200000,
       '',
       'Ya',
       'EN',
