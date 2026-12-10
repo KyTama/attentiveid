@@ -105,6 +105,8 @@ jobs:
           GMAIL_READ_REFRESH_TOKEN: ${{ secrets.GMAIL_READ_REFRESH_TOKEN }}
           # Shared with the Career Map script so finished tests can be counted; empty = nothing is recorded.
           TEST_TRACKING_KEY: ${{ secrets.TEST_TRACKING_KEY }}
+          # Google Sheet for free-session sign-ups (owned by the company account).
+          FREE_SESSION_SHEET_ID: ${{ secrets.FREE_SESSION_SHEET_ID }}
           GOOGLE_DRIVE_ROOT_FOLDER_NAME: ${{ vars.GOOGLE_DRIVE_ROOT_FOLDER_NAME }}
           GOOGLE_DRIVE_ROOT_FOLDER_ID: ${{ vars.GOOGLE_DRIVE_ROOT_FOLDER_ID }}
         run: |
