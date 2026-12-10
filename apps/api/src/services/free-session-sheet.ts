@@ -94,11 +94,16 @@ const columnFor = (header: string): string | null => {
 /** Formula-looking text is stored as plain text so a cell can never run as a formula. */
 const safeCell = (value: string) => (/^[=+\-@\t\r]/.test(value) ? `'${value}` : value)
 
-export const alignFreeSessionRow = (headers: string[], record: FreeSessionRecord): string[] => {
+/** Columns the sheet must receive as real numbers: sent as text, its formulas (average age, age groups) ignore them. */
+const NUMBER_COLUMNS = new Set(['umur', 'perkiraan sesi lanjutan', 'biaya per sesi lanjutan'])
+
+export const alignFreeSessionRow = (headers: string[], record: FreeSessionRecord): (string | number)[] => {
     const values = freeSessionSheetValues(record)
     return headers.map((header) => {
         const column = columnFor(header)
-        return column ? safeCell(values[column] ?? '') : ''
+        if (!column) return ''
+        const value = values[column] ?? ''
+        return NUMBER_COLUMNS.has(column) && /^\d+$/.test(value) ? Number(value) : safeCell(value)
     })
 }
 
