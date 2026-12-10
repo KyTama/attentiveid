@@ -127,6 +127,13 @@ if (env.N8N_BOOKING_WEBHOOK_URL || googleOutboxConfig) {
     outboxTimer.unref();
 }
 
+if (freeSessionSheetSync.isConfigured) {
+    const freeSessionSheetTimer = setInterval(() => {
+        void freeSessionSheetSync.syncPending().catch(() => undefined);
+    }, 60_000);
+    freeSessionSheetTimer.unref();
+}
+
 // Released MHCU reports -> Google Drive (Reports / MHCU / year / month / code). Only when GOOGLE_DRIVE_REFRESH_TOKEN is set.
 const driveReports = env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_DRIVE_REFRESH_TOKEN
     ? createDriveReports({

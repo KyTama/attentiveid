@@ -17,6 +17,7 @@ async function fillStep1(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText(/nama lengkap/i), 'Nico Testerson')
   await user.type(screen.getByLabelText(/umur/i), '24')
   await user.type(screen.getByLabelText(/nomor whatsapp aktif/i), '0812-3456-7890')
+  await user.type(screen.getByLabelText(/alamat email/i), 'nico@example.com')
   await user.selectOptions(screen.getByLabelText(/keluhan umum/i), 'cemas')
 }
 
@@ -148,6 +149,7 @@ describe('/free-session page (3-step flow)', () => {
 
     expect(await screen.findByText(/mohon isi nama lengkap/i)).toBeInTheDocument()
     expect(screen.getByText(/nomor whatsapp tidak valid/i)).toBeInTheDocument()
+    expect(screen.getByText(/mohon isi alamat email yang valid/i)).toBeInTheDocument()
     expect(screen.getByText(/pilih salah satu keluhan/i)).toBeInTheDocument()
     await waitFor(() => expect(screen.getByLabelText(/nama lengkap/i)).toHaveFocus())
     expect(screen.queryByRole('heading', { level: 2, name: /rencanamu setelah sesi pertama/i })).not.toBeInTheDocument()
@@ -265,7 +267,7 @@ describe('/free-session page (3-step flow)', () => {
       age: '24',
       gender: '',
       phone: '0812-3456-7890',
-      email: '',
+      email: 'nico@example.com',
       keluhan: 'cemas',
       keluhanDetail: '',
       agreed: true,
@@ -361,5 +363,67 @@ describe('/free-session page (3-step flow)', () => {
     expect(commitCheckbox).toHaveAttribute('aria-invalid', 'false')
     expect(document.getElementById('commit-error')).toBeNull()
     expect(screen.queryByTestId('step3-submit-warning')).not.toBeInTheDocument()
+  })
+
+  it('renders the exact 4 gender options in Indonesian and English in order', async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(screen.getByRole('radio', { name: /belum, ini pertama kali/i }))
+
+    const genderSelect = document.getElementById('gender') as HTMLSelectElement
+    expect(genderSelect).not.toBeNull()
+    expect(Array.from(genderSelect.options).map((option) => option.textContent)).toEqual([
+      'Tidak ingin menjawab',
+      'Perempuan',
+      'Laki-laki',
+      'Lainnya',
+    ])
+    expect(Array.from(genderSelect.options).map((option) => option.value)).toEqual([
+      '',
+      'perempuan',
+      'laki-laki',
+      'lainnya',
+    ])
+
+    await user.click(screen.getByRole('button', { name: 'ENG' }))
+
+    expect(Array.from(genderSelect.options).map((option) => option.textContent)).toEqual([
+      'Prefer not to say',
+      'Female',
+      'Male',
+      'Other',
+    ])
+  })
+
+  it('omits "Apa kata riset?" from Step 3 "Mengapa tidak gratis seterusnya?" while keeping it in "Komitmenmu"', async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    await advanceToStep3(user)
+
+    const principleTitle = screen.getByText(/mengapa tidak gratis seterusnya\?/i)
+    const principleCard = principleTitle.parentElement as HTMLElement
+    expect(within(principleCard).queryByText(/apa kata riset\?/i)).not.toBeInTheDocument()
+    expect(within(principleCard).queryByText(/yoken & berman/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/yoken & berman/i)).not.toBeInTheDocument()
+
+    const commitHeading = screen.getByRole('heading', { level: 3, name: /komitmenmu/i })
+    const commitCard = commitHeading.parentElement as HTMLElement
+    expect(within(commitCard).getByText(/apa kata riset\?/i)).toBeInTheDocument()
+  })
+
+  it('hardens the hidden honeypot input against browser and password-manager autofill', () => {
+    renderPage()
+
+    const honeypot = document.querySelector<HTMLInputElement>('input[name="website"]')
+    expect(honeypot).not.toBeNull()
+    expect(honeypot).toHaveAttribute('readonly')
+    expect(honeypot).toHaveAttribute('autocomplete', 'new-password')
+    expect(honeypot).toHaveAttribute('data-lpignore', 'true')
+    expect(honeypot).toHaveAttribute('data-1p-ignore', 'true')
+    expect(honeypot).toHaveAttribute('data-form-type', 'other')
+    expect(honeypot).toHaveAttribute('tabindex', '-1')
+    expect(honeypot?.value).toBe('')
   })
 })

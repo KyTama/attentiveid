@@ -25,7 +25,7 @@ export const FREE_SESSION_KELUHAN_OPTIONS = [
 export const FREE_SESSION_GENDER_OPTIONS = [
   { id: 'perempuan', label: 'Perempuan' },
   { id: 'laki-laki', label: 'Laki-laki' },
-  { id: 'lainnya', label: 'Lainnya / Tidak ingin menjawab' },
+  { id: 'lainnya', label: 'Lainnya' },
 ] as const
 
 export type FreeSessionKeluhanId = typeof FREE_SESSION_KELUHAN_OPTIONS[number]['id']
@@ -74,8 +74,8 @@ const asString = (value: unknown): string => (typeof value === 'string' ? value 
 
 /**
  * Validates raw form input. Mirrors the rules of the original PHP form:
- * new users only, name >= 2 chars, age 15-99, WhatsApp 9-15 digits, optional
- * email/gender, a closed list of complaints, and explicit consent.
+ * new users only, name >= 2 chars, age 15-99, WhatsApp 9-15 digits, required
+ * email, optional gender, a closed list of complaints, and explicit consent.
  */
 export const validateFreeSessionSubmission = (input: unknown): FreeSessionValidationResult => {
   const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
@@ -108,8 +108,8 @@ export const validateFreeSessionSubmission = (input: unknown): FreeSessionValida
   }
 
   const email = asString(raw.email).trim()
-  if (email !== '' && (email.length > 120 || !EMAIL_PATTERN.test(email))) {
-    errors.email = 'Alamat email tidak valid.'
+  if (email === '' || email.length > 120 || !EMAIL_PATTERN.test(email)) {
+    errors.email = 'Mohon isi alamat email yang valid.'
   }
 
   const keluhan = asString(raw.keluhan)

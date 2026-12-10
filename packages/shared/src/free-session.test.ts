@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import {
   buildFreeSessionWhatsAppUrl,
   dedupeFreeSessionRecords,
+  FREE_SESSION_GENDER_OPTIONS,
   FREE_SESSION_REPORT_HEADERS,
   freeSessionRecordsToCsv,
   validateFreeSessionSubmission,
@@ -29,6 +30,12 @@ const validInput = {
   agreed: true,
 }
 
+describe('FREE_SESSION_GENDER_OPTIONS', () => {
+  it('exposes clean Indonesian gender labels', () => {
+    expect(FREE_SESSION_GENDER_OPTIONS.map((o) => o.label)).toEqual(['Perempuan', 'Laki-laki', 'Lainnya'])
+  })
+})
+
 describe('validateFreeSessionSubmission', () => {
   it('accepts a complete submission and normalizes it', () => {
     const result = validateFreeSessionSubmission(validInput)
@@ -46,18 +53,26 @@ describe('validateFreeSessionSubmission', () => {
     })
   })
 
-  it('treats gender, email and detail as optional', () => {
+  it('treats gender and detail as optional, and requires a valid email', () => {
     const result = validateFreeSessionSubmission({
       ...validInput,
       gender: '',
-      email: '',
       keluhanDetail: '',
     })
     expect(result.ok).toBe(true)
     if (result.ok) {
       expect(result.value.gender).toBeNull()
-      expect(result.value.email).toBeNull()
+      expect(result.value.email).toBe('nico@example.com')
       expect(result.value.keluhanDetail).toBeNull()
+    }
+
+    const missingEmail = validateFreeSessionSubmission({
+      ...validInput,
+      email: '   ',
+    })
+    expect(missingEmail.ok).toBe(false)
+    if (!missingEmail.ok) {
+      expect(Object.keys(missingEmail.errors)).toEqual(['email'])
     }
   })
 

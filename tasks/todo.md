@@ -32,3 +32,20 @@
 - **Backend API, Drizzle Migration `0040` & Auto-Extending Google Sheet Sync (`apps/api`)**: 55/55 targeted route/sheet/RBAC/repository tests passed + `bun run build:api` passed (`0040_free_session_plan.sql` adds 7 nullable columns; `appendFreeSessionRecords` non-destructively extends missing Row-1 plan headers in Google Sheets; `GET /api/admin/free-session/export.xlsx` outputs zero-dependency text-formatted `.xlsx`; staff/visitor emails enforce clinical privacy wall).
 - **Frontend 3-Step Bilingual UI & Portal Report (`apps/web`)**: 74/74 Vitest files (407/407 tests) passed, `eslint` 0 errors, `vite build` passed, Zero CLS + Framer Motion spring physics (`stiffness: 400, damping: 30`), `:root.admin-dark` token compliance.
 - **Gatekeeper**: `VERDICT: APPROVED` + `./scripts/ci/verify-runtime-config.sh` passed.
+
+
+---
+
+# Task: Free Session Fixes Batch 2 (`feat/free-session-required-email`)
+
+## Action Items
+- [x] **Require email on `/free-session` validator & UI (keeping Postgres column nullable for legacy leads)**
+- [x] **Phase 2 · Slice 1 — Clean gender label (`Lainnya`), allow multiple attempts with same phone/name/email, fix `syncPending` lost-wakeup race + 60s retry timer (`packages/shared` + `apps/api`)**
+- [x] **Phase 3 · Slice 2 — Prevent honeypot autofill (`readOnly`), clean English gender label (`Other`), remove `"Apa kata riset?"` under `"Mengapa tidak gratis seterusnya?"`, and add regression tests (`apps/web`)**
+- [x] **Phase 4 — Security & QA Gatekeeper audit (`security-gatekeeper`), knowledge graph sync & learning harvest**
+
+## Review & Verification Summary (`feat/free-session-required-email`)
+- **Required email**: enforced in `packages/shared/src/free-session.ts` & `FreeSessionPage.tsx` (Postgres `email` stays nullable for legacy rows).
+- **DB/Spreadsheet reliability**: hardened hidden honeypot (`readOnly` + `autoComplete="new-password"`), removed 15s `SAME_CLICK_MS` silent reuse & `409` phone block, fixed `syncPending` lost-wakeup race (`rerunRequested` loop), and added 60s `.unref()` background sheet retry timer in `apps/api/src/index.ts`.
+- **Gender list & Step 3 copy**: cleaned to exact 4 options (`Tidak ingin menjawab`, `Perempuan`, `Laki-laki`, `Lainnya` / `Prefer not to say`, `Female`, `Male`, `Other`) and removed `"Apa kata riset?"` inside `"Mengapa tidak gratis seterusnya?"`.
+- **Gatekeeper**: `VERDICT: APPROVED` (`packages/shared` 300/300, `apps/api` 49/49, `apps/web` 74/74 files / 411/411 tests, `lint` 0 errors, `build` API+Web & `verify-runtime-config.sh` passed).

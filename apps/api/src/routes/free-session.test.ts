@@ -48,7 +48,7 @@ const validBody = {
     age: 24,
     gender: '',
     phone: '0812-3456-7890',
-    email: '',
+    email: 'nico@example.com',
     keluhan: 'cemas',
     keluhanDetail: '',
     agreed: true,
@@ -123,7 +123,7 @@ describe('POST /api/public/free-session', () => {
             age: 24,
             gender: null,
             phone: '081234567890',
-            email: null,
+            email: 'nico@example.com',
             keluhan: 'cemas',
             keluhanDetail: null
         }]);
@@ -417,28 +417,26 @@ describe('Google Sheet sync', () => {
 });
 
 describe('double submit guard', () => {
-    it('saves one row when the same person clicks twice at once or a moment later', async () => {
+    it('saves one row when the same person clicks twice concurrently', async () => {
         const { app, created } = createFixture();
         const [first, second] = await Promise.all([post(app, validBody), post(app, validBody)]);
         expect(first.status).toBe(201);
         expect(second.status).toBe(201);
         expect(created).toHaveLength(1);
-        expect((await post(app, validBody)).status).toBe(201);
-        expect(created).toHaveLength(1);
     });
 
-    it('says the name / phone number is already registered when it is used again later', async () => {
-        const { app, created, advance } = createFixture();
-        expect((await post(app, validBody)).status).toBe(201);
-        advance(60_000);
-        await new Promise((resolve) => setTimeout(resolve, 3100)); // the route remembers a sign-up for 3 s
-        // same phone written another way, even with another name
-        const response = await post(app, { ...validBody, name: 'Another Name', phone: '+62 812 3456 7890' });
-        expect(response.status).toBe(409);
-        const json = await response.json();
-        expect(json.code).toBe('already_registered');
-        expect(json.message).toContain('sudah terdaftar');
-        expect(created).toHaveLength(1);
+    it('allows sequential submissions with the same phone (+62 or 08), name, and email as separate rows', async () => {
+        const { app, created } = createFixture();
+        const first = await post(app, validBody);
+        expect(first.status).toBe(201);
+        const second = await post(app, validBody);
+        expect(second.status).toBe(201);
+        const third = await post(app, { ...validBody, phone: '+62 812 3456 7890' });
+        expect(third.status).toBe(201);
+        expect(created).toHaveLength(3);
+        expect(await first.json()).toEqual({ status: 'success', data: { id: 'id-1' } });
+        expect(await second.json()).toEqual({ status: 'success', data: { id: 'id-2' } });
+        expect(await third.json()).toEqual({ status: 'success', data: { id: 'id-3' } });
     });
 
     it('still saves a different person', async () => {
@@ -466,23 +464,25 @@ describe('free session e-mails', () => {
         expect(visitor.text).not.toContain('sulit tidur');
     });
 
-    it('only e-mails staff when the visitor left no address', async () => {
-        const { app, sent } = createFixture();
-        await post(app, validBody);
+    it('rejects a submission without an email address and sends no e-mails', async () => {
+        const { app, created, sent } = createFixture();
+        const response = await post(app, { ...validBody, email: '' });
+        expect(response.status).toBe(400);
+        const json: any = await response.json();
+        expect(json.errors.email).toBeTruthy();
         await settle();
-        expect(sent.map((mail) => mail.to)).toEqual(['staff@attentive.id']);
+        expect(created).toHaveLength(0);
+        expect(sent).toHaveLength(0);
     });
 
-    it('sends one set of e-mails for a double click, none for a refused repeat', { timeout: 10_000 }, async () => {
-        const { app, sent, advance } = createFixture();
+    it('sends one set of e-mails for a concurrent double click, and a new set for a subsequent submission', async () => {
+        const { app, sent } = createFixture();
         await Promise.all([post(app, validBody), post(app, validBody)]);
         await settle();
-        expect(sent).toHaveLength(1);
-        advance(60_000);
-        await new Promise((resolve) => setTimeout(resolve, 3100)); // the route remembers a sign-up for 3 s
-        expect((await post(app, validBody)).status).toBe(409);
+        expect(sent.map((mail) => mail.to).sort()).toEqual(['nico@example.com', 'staff@attentive.id']);
+        expect((await post(app, validBody)).status).toBe(201);
         await settle();
-        expect(sent).toHaveLength(1);
+        expect(sent).toHaveLength(4);
     });
 
     it('still saves the sign-up when e-mail is off or failing', async () => {
