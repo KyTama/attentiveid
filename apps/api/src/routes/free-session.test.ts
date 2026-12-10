@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'bun:test';
 import { Elysia } from 'elysia';
-import type { FreeSessionRecord, FreeSessionSubmission, UserDto } from '@attentiveid/shared';
+import type { FreeSessionPlan, FreeSessionRecord, FreeSessionSubmission, UserDto } from '@attentiveid/shared';
 import { createTokenService } from '../security/token-service';
 import type { FreeSessionRepository } from '../repositories/free-session.repository';
 import { createFreeSessionRoutes } from './free-session.routes';
 import type { FreeSessionSheetSync } from '../services/free-session-sheet-sync';
 import type { MailMessage } from '../services/mailer';
+import { readXlsx } from '../services/xlsx';
 
 const testJwtSecret = 'test-secret-key-must-be-at-least-32-bytes-long-for-hmac-sha256-security';
 
@@ -57,11 +58,13 @@ const validBody = {
 const createFixture = (options: { max?: number; seed?: FreeSessionRecord[]; sheetSync?: FreeSessionSheetSync; mail?: 'ok' | 'fail' | 'off' } = {}) => {
     const sent: MailMessage[] = [];
     const created: FreeSessionSubmission[] = [];
+    const createdPlans: Array<FreeSessionPlan | null | undefined> = [];
     const createdAtMs: number[] = [];
     const deleted: string[] = [];
     const repository: FreeSessionRepository = {
-        create: async (submission) => {
+        create: async (submission, plan) => {
             created.push(submission);
+            createdPlans.push(plan);
             createdAtMs.push(clock);
             return { id: `id-${created.length}` };
         },
@@ -94,7 +97,7 @@ const createFixture = (options: { max?: number; seed?: FreeSessionRecord[]; shee
             now: () => clock
         })
     );
-    return { app, created, sent, deleted, advance: (ms: number) => { clock += ms; } };
+    return { app, created, createdPlans, sent, deleted, advance: (ms: number) => { clock += ms; } };
 };
 
 const SOME_ID = '763f973a-dae7-4481-840a-f61501f81640';
@@ -156,6 +159,110 @@ describe('POST /api/public/free-session', () => {
         expect((await post(app, { ...validBody, name: 'Person 6', phone: '081234560006' }, headers)).status).toBe(201);
         expect(created).toHaveLength(4);
     });
+
+    it('stores a valid 3-step plan and sends English visitor e-mail without leaking private notes', async () => {
+        const { app, created, createdPlans, sent } = createFixture();
+        const response = await post(app, {
+            ...validBody,
+            email: 'nico@example.com',
+            keluhanDetail: 'private detail note',
+            plan: {
+                intent: 'lanjut',
+                goal: 'Tidur lebih nyenyak dan kurangi overthinking',
+                sessions: 8,
+                fee: 300_000,
+                reason: 'Sesuai anggaran bulanan',
+                committed: true,
+                lang: 'en'
+            }
+        });
+        expect(response.status).toBe(201);
+        expect(created).toHaveLength(1);
+        expect(createdPlans[0]).toEqual({
+            intent: 'lanjut',
+            goal: 'Tidur lebih nyenyak dan kurangi overthinking',
+            plannedSessions: 8,
+            feePerSession: 300_000,
+            feeReason: 'Sesuai anggaran bulanan',
+            committed: true,
+            lang: 'en'
+        });
+        await settle();
+        const staff = sent.find((mail) => mail.to === 'staff@attentive.id')!;
+        expect(staff.subject).toBe('[Sesi Gratis] Pendaftar baru · Nico Testerson');
+        expect(staff.text).toContain('Rencana: Akan melanjutkan');
+        expect(staff.text).toContain('Tujuan: Tidur lebih nyenyak dan kurangi overthinking');
+        expect(staff.text).toContain('Perkiraan sesi: 8 sesi');
+        expect(staff.text).toContain('Usulan biaya/sesi: Rp300.000');
+        expect(staff.text).toContain('Alasan biaya: Sesuai anggaran bulanan');
+        expect(staff.text).toContain('Komitmen: Ya');
+        expect(staff.text).toContain('Bahasa: EN');
+
+        const visitor = sent.find((mail) => mail.to === 'nico@example.com')!;
+        expect(visitor.subject).toBe('We received your Free Session registration');
+        expect(visitor.text).toContain('WhatsApp');
+        expect(visitor.text).not.toContain('private detail note');
+        expect(visitor.text).not.toContain('Tidur lebih nyenyak');
+        expect(visitor.text).not.toContain('anggaran bulanan');
+    });
+
+    it('stores a satu single-session submission with cleared plan fields and regular-session staff subject', async () => {
+        const { app, createdPlans, sent } = createFixture();
+        const response = await post(app, {
+            ...validBody,
+            email: 'nico@example.com',
+            plan: {
+                intent: 'satu',
+                goal: 'Should be cleared',
+                sessions: 8,
+                fee: 200_000,
+                reason: 'Should be cleared',
+                committed: true,
+                lang: 'id'
+            }
+        });
+        expect(response.status).toBe(201);
+        expect(createdPlans[0]).toEqual({
+            intent: 'satu',
+            goal: null,
+            plannedSessions: null,
+            feePerSession: null,
+            feeReason: null,
+            committed: false,
+            lang: 'id'
+        });
+        await settle();
+        const staff = sent.find((mail) => mail.to === 'staff@attentive.id')!;
+        expect(staff.subject).toBe('[Sesi Gratis · 1 Sesi Reguler] Pendaftar baru · Nico Testerson');
+        expect(staff.text).toContain('SESI GRATIS · 1 SESI REGULER');
+        expect(staff.text).toContain('Rencana: Hanya satu sesi');
+        expect(staff.text).toContain('Bahasa: ID');
+        const visitor = sent.find((mail) => mail.to === 'nico@example.com')!;
+        expect(visitor.subject).toBe('Permintaan info sesi reguler Anda sudah kami terima');
+        expect(visitor.text).toContain('WhatsApp');
+    });
+
+    it('rejects an invalid plan payload with 400 and planErrors without storing anything', async () => {
+        const { app, created, createdPlans } = createFixture();
+        const response = await post(app, {
+            ...validBody,
+            plan: {
+                intent: 'lanjut',
+                goal: 'Bangun kebiasaan baru',
+                sessions: 6,
+                fee: 50_000,
+                reason: '',
+                committed: true,
+                lang: 'id'
+            }
+        });
+        expect(response.status).toBe(400);
+        const json: any = await response.json();
+        expect(json.errors).toEqual({});
+        expect(json.planErrors.reason).toBeDefined();
+        expect(created).toHaveLength(0);
+        expect(createdPlans).toHaveLength(0);
+    });
 });
 
 const record = (id: string, createdAt: string, name = 'Nico', phone = '0811'): FreeSessionRecord => ({
@@ -185,12 +292,14 @@ describe('admin free session report', () => {
         const { app } = createFixture({ seed });
         expect((await get(app, '/api/admin/free-session/submissions')).status).toBe(401);
         expect((await get(app, '/api/admin/free-session/export.csv')).status).toBe(401);
+        expect((await get(app, '/api/admin/free-session/export.xlsx')).status).toBe(401);
     });
 
     it('rejects non-admin roles', async () => {
         const { app } = createFixture({ seed });
         expect((await get(app, '/api/admin/free-session/submissions', psychologistToken)).status).toBe(403);
         expect((await get(app, '/api/admin/free-session/export.csv', psychologistToken)).status).toBe(403);
+        expect((await get(app, '/api/admin/free-session/export.xlsx', psychologistToken)).status).toBe(403);
     });
 
     it('lists deduplicated submissions with counts for admins', async () => {
@@ -213,6 +322,37 @@ describe('admin free session report', () => {
         const text = await response.text();
         expect(text.startsWith('﻿"ID"')).toBe(true);
         expect(text).toContain('"Sari"');
+    });
+
+    it('downloads the Excel (.xlsx) report with 17 columns and neutralized formulas for admins', async () => {
+        const xlsxSeed: FreeSessionRecord[] = [
+            {
+                ...record('x1', '2026-10-03T02:00:00.000Z', 'Sari', '0822'),
+                planIntent: 'lanjut',
+                planGoal: '=SUM(A1:A2)',
+                planSessions: 8,
+                planFee: 250_000,
+                planFeeReason: '+cmd',
+                planCommittedAt: '2026-10-03T02:00:00.000Z',
+                formLang: 'en'
+            }
+        ];
+        const { app } = createFixture({ seed: xlsxSeed });
+        const response = await get(app, '/api/admin/free-session/export.xlsx', adminToken);
+        expect(response.status).toBe(200);
+        expect(response.headers.get('content-type')).toContain('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        expect(response.headers.get('content-disposition')).toMatch(/attachment; filename="sesi-gratis-report-.*\.xlsx"/);
+        const buffer = Buffer.from(await response.arrayBuffer());
+        const sheets = readXlsx(buffer);
+        expect(sheets).toHaveLength(1);
+        expect(sheets[0]!.name).toBe('Sesi Gratis');
+        expect(sheets[0]!.rows[0]).toHaveLength(17);
+        expect(sheets[0]!.rows[1]![2]).toBe('Sari');
+        expect(sheets[0]!.rows[1]![10]).toBe('Akan melanjutkan');
+        expect(sheets[0]!.rows[1]![11]).toBe("'=SUM(A1:A2)");
+        expect(sheets[0]!.rows[1]![14]).toBe("'+cmd");
+        expect(sheets[0]!.rows[1]![15]).toBe('Ya');
+        expect(sheets[0]!.rows[1]![16]).toBe('EN');
     });
 });
 

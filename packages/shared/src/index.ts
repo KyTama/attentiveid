@@ -1,6 +1,7 @@
 export * from './content'
 export * from './intake'
 export * from './free-session'
+export * from './free-session-plan'
 export * from './sci-brief'
 export * from './booking'
 export * from './featured-product'

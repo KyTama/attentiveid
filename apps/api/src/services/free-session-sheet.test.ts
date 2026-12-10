@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'bun:test'
-import type { FreeSessionRecord } from '@attentiveid/shared'
-import { alignFreeSessionRow, appendFreeSessionRecords, sheetRowId, toJakartaIso } from './free-session-sheet'
+import { FREE_SESSION_REPORT_HEADERS, type FreeSessionRecord } from '@attentiveid/shared'
+import {
+  PLAN_SHEET_HEADERS,
+  alignFreeSessionRow,
+  appendFreeSessionRecords,
+  freeSessionRecordsToXlsx,
+  sheetColumnLetter,
+  sheetRowId,
+  toJakartaIso,
+} from './free-session-sheet'
 import { createFreeSessionSheetSync } from './free-session-sheet-sync'
+import { readXlsx } from './xlsx'
 
 const record = (overrides: Partial<FreeSessionRecord> = {}): FreeSessionRecord => ({
   id: '9859e91a-e3c0-4a11-8bbb-000000000001',
@@ -36,19 +45,63 @@ describe('free session sheet rows', () => {
     const row = alignFreeSessionRow(['Nama', 'Setuju dihub', 'ID'], record())
     expect(row).toEqual(['Ervina Rahayu', 'Ya', '9859e91ae3c0'])
   })
+
+  it('converts zero-based column indices to spreadsheet letters', () => {
+    expect(sheetColumnLetter(0)).toBe('A')
+    expect(sheetColumnLetter(25)).toBe('Z')
+    expect(sheetColumnLetter(26)).toBe('AA')
+    expect(sheetColumnLetter(27)).toBe('AB')
+  })
+
+  it('round-trips records through freeSessionRecordsToXlsx with neutralized formulas', () => {
+    const item = record({
+      planIntent: 'lanjut',
+      planGoal: '=CMD()',
+      planSessions: 8,
+      planFee: 200_000,
+      planFeeReason: '+reason',
+      planCommittedAt: '2026-10-01T02:13:09.000Z',
+      formLang: 'en',
+    })
+    const buffer = freeSessionRecordsToXlsx([item])
+    const sheets = readXlsx(buffer)
+    expect(sheets).toHaveLength(1)
+    expect(sheets[0]!.name).toBe('Sesi Gratis')
+    expect(sheets[0]!.rows[0]).toEqual([...FREE_SESSION_REPORT_HEADERS])
+    expect(sheets[0]!.rows[1]).toEqual([
+      item.id,
+      '2026-10-01T09:13:09+07:00',
+      'Ervina Rahayu',
+      '29',
+      'Perempuan',
+      '87880406066',
+      'ervina@example.com',
+      'hubungan',
+      'Masalah hubungan / keluarga',
+      "'=HYPERLINK(\"http://evil\")",
+      'Akan melanjutkan',
+      "'=CMD()",
+      '8',
+      '200000',
+      "'+reason",
+      'Ya',
+      'EN',
+    ])
+  })
 })
 
 const config = { google: { clientId: 'c', clientSecret: 's', refreshToken: 'r-1234567890', spreadsheetId: 'sheet-1' }, spreadsheetId: 'sheet-1', sheetName: 'Sheet1' }
 
-const fakeGoogle = (existingIds: string[] = []) => {
+const fakeGoogle = (existingIds: string[] = [], headers: string[] = HEADERS) => {
   const calls: Array<{ url: string; method: string; body?: any }> = []
   const fetchFn = async (url: string, init: RequestInit) => {
     const method = String(init.method ?? 'GET')
     calls.push({ url, method, body: typeof init.body === 'string' && init.body.startsWith('{') ? JSON.parse(init.body) : undefined })
     const json = (value: unknown) => new Response(JSON.stringify(value), { status: 200, headers: { 'content-type': 'application/json' } })
     if (url.includes('oauth2.googleapis.com')) return json({ access_token: 'tok', expires_in: 3600 })
-    if (url.includes('A1%3AAZ1') || url.includes('A1:AZ1')) return json({ values: [HEADERS] })
+    if (url.includes('A1%3AAZ1') || url.includes('A1:AZ1')) return json({ values: [headers] })
     if (url.includes('A2%3AA') || url.includes('A2:A')) return json({ values: existingIds.map((id) => [id]) })
+    if (method === 'PUT') return json({ updatedCells: 7 })
     if (url.includes(':append')) return json({ updates: { updatedRows: 1 } })
     return new Response('nope', { status: 404 })
   }
@@ -74,6 +127,64 @@ describe('appendFreeSessionRecords', () => {
         ? new Response(JSON.stringify({ access_token: 't2', expires_in: 3600 }))
         : new Response(JSON.stringify({ values: [['Foo', 'Bar']] }))
     await expect(appendFreeSessionRecords({ ...config, google: { ...config.google, refreshToken: 'other-token-0000' } }, [record()], fetchFn as any)).rejects.toThrow('header row not recognised')
+  })
+
+  it('auto-extends missing plan headers on O1:U1 and neutralizes formulas in plan cells', async () => {
+    const { fetchFn, calls } = fakeGoogle()
+    const planned = record({
+      id: 'cccccccc-0000-4000-8000-000000000004',
+      planIntent: 'lanjut',
+      planGoal: '=CMD()',
+      planSessions: 6,
+      planFee: 150_000,
+      planFeeReason: '=CMD()',
+      planCommittedAt: '2026-10-01T02:13:09.000Z',
+      formLang: 'id',
+    })
+    await appendFreeSessionRecords(config, [planned], fetchFn)
+
+    const put = calls.find((call) => call.method === 'PUT')!
+    expect(put).toBeDefined()
+    expect(decodeURIComponent(put.url)).toContain("'Sheet1'!O1:U1")
+    expect(put.body.values).toEqual([PLAN_SHEET_HEADERS.map(([, title]) => title)])
+
+    const append = calls.find((call) => call.url.includes(':append'))!
+    expect(append.body.values[0].slice(14)).toEqual([
+      'Akan melanjutkan',
+      "'=CMD()",
+      '6',
+      '150000',
+      "'=CMD()",
+      'Ya',
+      'ID',
+    ])
+  })
+
+  it('makes zero PUT requests when the sheet header row already includes all 7 plan columns', async () => {
+    const fullHeaders = [...HEADERS, ...PLAN_SHEET_HEADERS.map(([, title]) => title)]
+    const { fetchFn, calls } = fakeGoogle([], fullHeaders)
+    const planned = record({
+      id: 'dddddddd-0000-4000-8000-000000000005',
+      planIntent: 'ragu',
+      planGoal: 'Mulai konseling rutin',
+      planSessions: 4,
+      planFee: 200_000,
+      planFeeReason: null,
+      planCommittedAt: '2026-10-01T02:13:09.000Z',
+      formLang: 'en',
+    })
+    await appendFreeSessionRecords(config, [planned], fetchFn)
+    expect(calls.some((call) => call.method === 'PUT')).toBe(false)
+    const append = calls.find((call) => call.url.includes(':append'))!
+    expect(append.body.values[0].slice(14)).toEqual([
+      'Akan mempertimbangkan',
+      'Mulai konseling rutin',
+      '4',
+      '200000',
+      '',
+      'Ya',
+      'EN',
+    ])
   })
 })
 
