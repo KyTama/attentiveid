@@ -36,7 +36,7 @@ export const KELUHAN_EN: Record<string, string> = {
 export const GENDER_EN: Record<string, string> = {
   perempuan: 'Female',
   'laki-laki': 'Male',
-  lainnya: 'Other / prefer not to say',
+  lainnya: 'Other',
 }
 
 /** Contoh tujuan, menyesuaikan keluhan yang dipilih di halaman 1. */
@@ -252,7 +252,7 @@ const id = {
     age: 'Umur harus antara 15–99.',
     gender: 'Pilihan tidak valid.',
     phone: 'Nomor WhatsApp tidak valid.',
-    email: 'Alamat email tidak valid.',
+    email: 'Mohon isi alamat email yang valid.',
     keluhan: 'Pilih salah satu keluhan.',
     keluhanDetail: 'Maks 500 karakter.',
     agreed: 'Persetujuan diperlukan agar kami dapat menghubungimu.',
@@ -447,7 +447,7 @@ const en: Copy = {
     age: 'Age must be between 15 and 99.',
     gender: 'Invalid choice.',
     phone: 'Invalid WhatsApp number.',
-    email: 'Invalid email address.',
+    email: 'Please enter a valid email address.',
     keluhan: 'Please choose a concern.',
     keluhanDetail: 'Maximum 500 characters.',
     agreed: 'We need your consent to contact you.',

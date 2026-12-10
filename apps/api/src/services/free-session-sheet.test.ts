@@ -229,4 +229,45 @@ describe('createFreeSessionSheetSync', () => {
     expect(result).toMatchObject({ configured: false, synced: 0, pending: 1 })
     expect((await sync.status()).spreadsheetUrl).toBeNull()
   })
+
+  it('re-runs automatically when a second submission arrives while appendFreeSessionRecords is in flight', async () => {
+    const firstRow = record({ id: '11111111-0000-4000-8000-000000000001', name: 'First' })
+    const secondRow = record({ id: '22222222-0000-4000-8000-000000000002', name: 'Second', createdAt: '2026-10-01T02:14:09.000Z' })
+    const rows: FreeSessionRecord[] = [firstRow]
+    const memory = memoryRepository(rows)
+    const { fetchFn } = fakeGoogle()
+
+    let appendCount = 0
+    let releaseFirstAppend!: () => void
+    let markFirstAppendEntered!: () => void
+    const firstAppendEntered = new Promise<void>((resolve) => {
+      markFirstAppendEntered = resolve
+    })
+    const fetchWrapper: typeof fetchFn = async (url: string, init: RequestInit) => {
+      if (url.includes(':append') && appendCount++ === 0) {
+        markFirstAppendEntered()
+        await new Promise<void>((done) => { releaseFirstAppend = done })
+      }
+      return fetchFn(url, init)
+    }
+
+    const sync = createFreeSessionSheetSync({
+      repository: memory.repository as any,
+      config: { ...config, google: { ...config.google, refreshToken: 'r-concurrency-test' } },
+      fetchFn: fetchWrapper as any,
+    })
+
+    const firstPromise = sync.syncPending()
+    await firstAppendEntered
+
+    rows.push(secondRow)
+    const secondPromise = sync.syncPending()
+    releaseFirstAppend()
+
+    const [firstResult, secondResult] = await Promise.all([firstPromise, secondPromise])
+    expect(firstResult).toMatchObject({ configured: true, synced: 2, pending: 0, failed: 0, error: null })
+    expect(secondResult).toEqual(firstResult)
+    expect(memory.synced.has(firstRow.id)).toBe(true)
+    expect(memory.synced.has(secondRow.id)).toBe(true)
+  })
 })

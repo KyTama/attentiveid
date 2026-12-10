@@ -835,7 +835,18 @@ export function FreeSessionPage() {
 
               {/* Honeypot: hidden from people and assistive tech; bots fill it. */}
               <div className="absolute -left-[9999px] h-0 w-0 overflow-hidden" aria-hidden="true">
-                <input type="text" name="website" tabIndex={-1} autoComplete="off" value={values.website} onChange={(event) => update('website', event.target.value)} />
+                <input
+                  type="text"
+                  name="website"
+                  tabIndex={-1}
+                  readOnly
+                  autoComplete="new-password"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  data-form-type="other"
+                  value={values.website}
+                  onChange={(event) => update('website', event.target.value)}
+                />
               </div>
 
               {/* ============================ HALAMAN 1 · Tentang kamu ============================ */}
@@ -889,7 +900,7 @@ export function FreeSessionPage() {
                         <input id="phone" name="phone" type="tel" inputMode="numeric" maxLength={18} autoComplete="tel" placeholder={t.phonePh} value={values.phone} onChange={(event) => update('phone', event.target.value.replace(/[^\d+\s-]/g, ''))} aria-invalid={Boolean(errors.phone)} aria-describedby={describe('phone')} className={fieldClass} />
                       </Field>
 
-                      <Field id="email" label={t.email} optional optionalText={t.optional} error={errorText('email')}>
+                      <Field id="email" label={t.email} optionalText={t.optional} error={errorText('email')}>
                         <input id="email" name="email" type="email" maxLength={120} autoComplete="email" placeholder={t.emailPh} value={values.email} onChange={(event) => update('email', event.target.value)} aria-invalid={Boolean(errors.email)} aria-describedby={describe('email')} className={fieldClass} />
                       </Field>
 
@@ -1106,9 +1117,6 @@ export function FreeSessionPage() {
                           )
                         })}
                       </ul>
-                      <div className="mt-2">
-                        <Why title={t.research}>{t.principleWhy}</Why>
-                      </div>
                     </div>
 
                     <label htmlFor="amount" className="block pt-1 text-sm font-semibold text-secondary">

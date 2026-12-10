@@ -40,13 +40,6 @@ export interface FreeSessionRoutesDependencies {
     now?: () => number;
 }
 
-/** A repeat of the same phone number within this time is the same click arriving twice, not a second sign-up. */
-const SAME_CLICK_MS = 15 * 1000;
-
-const ALREADY_REGISTERED = 'Nama / nomor telepon sudah terdaftar. Tim kami akan menghubungi kamu lewat WhatsApp. Jika data perlu diubah, hubungi kami lewat WhatsApp.';
-
-class AlreadyRegistered extends Error {}
-
 const DEFAULT_RATE_LIMIT: FreeSessionRateLimit = { max: 5, windowMs: 10 * 60 * 1000 };
 
 // The ingress appends the real client address to X-Forwarded-For, so the last
@@ -122,6 +115,7 @@ export const createFreeSessionRoutes = (dependencies: FreeSessionRoutesDependenc
         .post('/api/public/free-session', async ({ body, headers, set }: any) => {
             // Honeypot: pretend success so bots learn nothing, store nothing.
             if (body && typeof body === 'object' && typeof body.website === 'string' && body.website !== '') {
+                console.warn('[free-session] honeypot triggered; submission ignored');
                 set.status = 201;
                 return { status: 'success' };
             }
@@ -148,33 +142,16 @@ export const createFreeSessionRoutes = (dependencies: FreeSessionRoutesDependenc
             let saving = inFlight.get(personKey);
             if (!saving) {
                 saving = (async () => {
-                    const earlier = await repository.findByPhone(result.value.phone);
-                    if (earlier) {
-                        if (now() - new Date(earlier.createdAt).getTime() <= SAME_CLICK_MS) return { id: earlier.id };
-                        throw new AlreadyRegistered();
-                    }
                     const row = await repository.create(result.value, plan);
-                    // Only a brand new sign-up is e-mailed, so a double click or a retry never sends twice.
+                    // Only one set of e-mails is sent for two clicks that arrive concurrently.
                     notify(result.value, plan);
                     return row;
-                })();
+                })().finally(() => {
+                    inFlight.delete(personKey);
+                });
                 inFlight.set(personKey, saving);
-                // Keep the entry briefly after saving so a click that lands just after still finds it.
-                void saving.then(
-                    () => setTimeout(() => inFlight.delete(personKey), 3000),
-                    () => inFlight.delete(personKey),
-                );
             }
-            let created: { id: string };
-            try {
-                created = await saving;
-            } catch (error) {
-                if (error instanceof AlreadyRegistered) {
-                    set.status = 409;
-                    return { status: 'error', code: 'already_registered', message: ALREADY_REGISTERED };
-                }
-                throw error;
-            }
+            const created = await saving;
             // The visitor never waits for Google; failures stay queued and are retried (next submission or portal button).
             void dependencies.sheetSync?.syncPending().catch(() => undefined);
             set.status = 201;
