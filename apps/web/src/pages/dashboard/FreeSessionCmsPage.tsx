@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { keluhanLabel, type FreeSessionRecord } from '@attentiveid/shared'
+import { genderLabel, keluhanLabel, planIntentLabel, type FreeSessionPlanIntent, type FreeSessionRecord } from '@attentiveid/shared'
+import { Download, FileSpreadsheet } from 'lucide-react'
 import { useAuth } from '../../features/auth/auth-context'
 import { useTx } from '@/features/i18n/use-tx'
 import { canAccessExperimental } from '../../features/experimental/access'
@@ -21,6 +22,12 @@ interface SheetStatus {
   spreadsheetUrl: string | null
 }
 
+const INTENT_BADGE_CLASS: Record<FreeSessionPlanIntent, string> = {
+  lanjut: 'border border-emerald-200 bg-emerald-50 text-emerald-700',
+  ragu: 'border border-amber-200 bg-amber-50 text-amber-700',
+  satu: 'border border-rose-200 bg-rose-50 text-rose-700',
+}
+
 export function FreeSessionCmsPage() {
   const { accessToken, user } = useAuth()
   const { tx } = useTx()
@@ -34,7 +41,7 @@ export function FreeSessionCmsPage() {
   const [report, setReport] = useState<FreeSessionReport | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
-  const [isDownloading, setIsDownloading] = useState(false)
+  const [downloadingFormat, setDownloadingFormat] = useState<'csv' | 'xlsx' | null>(null)
 
   const authHeaders = useCallback(
     (): HeadersInit => (accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
@@ -121,34 +128,63 @@ export function FreeSessionCmsPage() {
     }
   }
 
-  async function downloadCsv() {
-    setIsDownloading(true)
+  async function downloadReport(format: 'csv' | 'xlsx') {
+    setDownloadingFormat(format)
     setError(null)
     try {
-      const res = await fetch(`${apiBaseUrl()}/api/admin/free-session/export.csv`, { headers: authHeaders() })
-      if (!res.ok) throw new Error('Gagal mengunduh report.')
+      const res = await fetch(`${apiBaseUrl()}/api/admin/free-session/export.${format}`, { headers: authHeaders() })
+      if (!res.ok) throw new Error(tx('Gagal mengunduh report.', 'Failed to download report.'))
       const blob = await res.blob()
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = `sesi-gratis-report-${new Date().toISOString().slice(0, 10)}.csv`
+      link.download = `sesi-gratis-report-${new Date().toISOString().slice(0, 10)}.${format}`
       link.click()
       URL.revokeObjectURL(url)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal mengunduh report.')
+      setError(err instanceof Error ? err.message : tx('Gagal mengunduh report.', 'Failed to download report.'))
     } finally {
-      setIsDownloading(false)
+      setDownloadingFormat(null)
     }
   }
 
+  const downloadCsv = () => downloadReport('csv')
+  const downloadXlsx = () => downloadReport('xlsx')
+
+  const withPlan = report?.records.filter((r) => Boolean(r.planIntent)) ?? []
+  const continuingCount = withPlan.filter((r) => r.planIntent === 'lanjut' || r.planIntent === 'ragu').length
+  const singleSessionCount = withPlan.filter((r) => r.planIntent === 'satu').length
+  const singleSessionPct = withPlan.length > 0 ? Math.round((singleSessionCount / withPlan.length) * 100) : null
+
   const stats = [
-    { label: 'Total submission', value: report?.total },
-    { label: 'Setelah dedup', value: report?.unique },
-    { label: 'Duplikat disaring', value: report?.duplicates },
+    {
+      label: tx('Total submission', 'Total submissions'),
+      value: report?.total,
+      subnote: null as string | null,
+    },
+    {
+      label: tx('Setelah dedup (unik)', 'Unique leads (deduped)'),
+      value: report?.unique,
+      subnote: report ? tx(`${report.duplicates} duplikat disaring`, `${report.duplicates} duplicates filtered`) : null,
+    },
+    {
+      label: tx('Rencana lanjut / pertimbangkan', 'Continuing / considering'),
+      value: report ? continuingCount : undefined,
+      subnote: null as string | null,
+    },
+    {
+      label: tx('Hanya ingin 1 sesi', 'Single-session only'),
+      value: report
+        ? singleSessionPct !== null
+          ? `${singleSessionCount} (${singleSessionPct}%)`
+          : String(singleSessionCount)
+        : undefined,
+      subnote: null as string | null,
+    },
   ]
 
   return (
-    <div className="max-w-6xl space-y-6">
+    <div className="max-w-7xl space-y-6">
       <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:flex-row sm:items-center">
         <div>
           <h1 className="text-2xl font-bold text-slate-900" data-route-heading tabIndex={-1}>
@@ -159,14 +195,26 @@ export function FreeSessionCmsPage() {
             tetap tersimpan utuh.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={downloadCsv}
-          disabled={isDownloading || !report}
-          className="inline-flex items-center justify-center rounded-xl bg-navy-700 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-navy-700 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {isDownloading ? 'Mengunduh…' : 'Download report .csv'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void downloadXlsx()}
+            disabled={downloadingFormat !== null || !report}
+            className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-navy-700 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-navy-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <FileSpreadsheet className="size-4 stroke-[1.75]" aria-hidden="true" />
+            <span>{downloadingFormat === 'xlsx' ? tx('Mengunduh…', 'Downloading…') : 'Download .xlsx'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void downloadCsv()}
+            disabled={downloadingFormat !== null || !report}
+            className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <Download className="size-4 stroke-[1.75]" aria-hidden="true" />
+            <span>{downloadingFormat === 'csv' ? tx('Mengunduh…', 'Downloading…') : 'Download report .csv'}</span>
+          </button>
+        </div>
       </div>
 
       <section aria-label="Google Sheet" className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:flex-row sm:items-center sm:justify-between">
@@ -207,7 +255,7 @@ export function FreeSessionCmsPage() {
           type="button"
           onClick={syncSheet}
           disabled={isSyncing || !sheet?.configured}
-          className="inline-flex items-center justify-center rounded-xl border border-navy-700 px-4 py-2.5 text-xs font-semibold text-navy-700 transition-colors hover:bg-navy-50 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex cursor-pointer items-center justify-center rounded-xl border border-navy-700 px-4 py-2.5 text-xs font-semibold text-navy-700 transition-colors hover:bg-navy-50 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {isSyncing ? tx('Mengirim…', 'Sending…') : tx('Kirim yang belum ke Google Sheet', 'Send the missing ones to the Google Sheet')}
         </button>
@@ -219,55 +267,123 @@ export function FreeSessionCmsPage() {
         </p>
       ) : null}
 
-      <dl className="grid gap-4 sm:grid-cols-3">
+      <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {stats.map((stat) => (
           <div key={stat.label} className="rounded-2xl border border-slate-200 bg-white p-5">
-            <dd className="text-3xl font-bold text-slate-900">{isLoading ? '…' : (stat.value ?? '–')}</dd>
-            <dt className="text-xs text-slate-500">{stat.label}</dt>
+            <dd className="text-3xl font-bold tabular-nums text-slate-900">{isLoading ? '…' : (stat.value ?? '–')}</dd>
+            <dt className="mt-1 text-xs text-slate-500">{stat.label}</dt>
+            {stat.subnote ? <p className="mt-1 text-xs text-slate-400">{stat.subnote}</p> : null}
           </div>
         ))}
       </dl>
 
       <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
-        <table className="w-full text-left text-sm">
+        <table className="min-w-[1100px] w-full text-left text-sm">
           <thead className="bg-slate-50 text-xs uppercase text-slate-500">
             <tr>
-              <th className="px-4 py-3">Waktu</th>
-              <th className="px-4 py-3">Nama</th>
-              <th className="px-4 py-3">Umur</th>
-              <th className="px-4 py-3">WhatsApp</th>
-              <th className="px-4 py-3">Keluhan</th>
-              {isOwner ? <th className="px-4 py-3 text-right">{tx('Hapus', 'Delete')}</th> : null}
+              <th scope="col" className="px-4 py-3">Waktu</th>
+              <th scope="col" className="px-4 py-3">Nama</th>
+              <th scope="col" className="px-4 py-3">Umur</th>
+              <th scope="col" className="px-4 py-3">WhatsApp</th>
+              <th scope="col" className="px-4 py-3">Keluhan</th>
+              <th scope="col" className="px-4 py-3">Rencana</th>
+              <th scope="col" className="px-4 py-3">Tujuan</th>
+              <th scope="col" className="px-4 py-3">Sesi</th>
+              <th scope="col" className="px-4 py-3">Biaya/sesi</th>
+              <th scope="col" className="px-4 py-3">Alasan biaya</th>
+              <th scope="col" className="px-4 py-3">Bahasa</th>
+              {isOwner ? <th scope="col" className="px-4 py-3 text-right">{tx('Hapus', 'Delete')}</th> : null}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
-            {report?.records.map((record) => (
-              <tr key={record.id}>
-                <td className="whitespace-nowrap px-4 py-3 text-slate-500">
-                  {new Date(record.createdAt).toLocaleString('id-ID')}
-                </td>
-                <td className="px-4 py-3 font-medium text-slate-900">{record.name}</td>
-                <td className="px-4 py-3">{record.age}</td>
-                <td className="px-4 py-3">{record.phone}</td>
-                <td className="px-4 py-3">{keluhanLabel(record.keluhan) ?? record.keluhan}</td>
-                {isOwner ? (
-                  <td className="px-4 py-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => void deleteRecord(record)}
-                      disabled={deletingId === record.id}
-                      aria-label={tx(`Hapus ${record.name}`, `Delete ${record.name}`)}
-                      className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-700 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {deletingId === record.id ? tx('Menghapus…', 'Deleting…') : tx('Hapus', 'Delete')}
-                    </button>
+          <tbody className="divide-y divide-slate-100 text-slate-700">
+            {report?.records.map((record) => {
+              const nameSubtext = [genderLabel(record.gender), record.email].filter(Boolean).join(' · ')
+              return (
+                <tr key={record.id}>
+                  <td className="whitespace-nowrap px-4 py-3 text-slate-500">
+                    {new Date(record.createdAt).toLocaleString('id-ID')}
                   </td>
-                ) : null}
-              </tr>
-            ))}
+                  <td className="px-4 py-3">
+                    <p className="font-medium text-slate-900">{record.name}</p>
+                    {nameSubtext ? <p className="mt-0.5 text-xs text-slate-500">{nameSubtext}</p> : null}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">{record.age}</td>
+                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">{record.phone}</td>
+                  <td className="max-w-xs px-4 py-3">
+                    <p className="text-slate-900">{keluhanLabel(record.keluhan) ?? record.keluhan}</p>
+                    {record.keluhanDetail ? (
+                      <p className="mt-0.5 line-clamp-3 break-words text-xs text-slate-500" title={record.keluhanDetail}>
+                        {record.keluhanDetail}
+                      </p>
+                    ) : null}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3">
+                    {record.planIntent ? (
+                      <span
+                        className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${INTENT_BADGE_CLASS[record.planIntent]}`}
+                      >
+                        {planIntentLabel(record.planIntent)}
+                      </span>
+                    ) : (
+                      <span className="text-slate-400">–</span>
+                    )}
+                  </td>
+                  <td className="max-w-xs px-4 py-3">
+                    {record.planGoal ? (
+                      <span className="break-words text-slate-700">{record.planGoal}</span>
+                    ) : (
+                      <span className="text-slate-400">–</span>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">
+                    {record.planSessions != null ? (
+                      <span>{`${record.planSessions} sesi`}</span>
+                    ) : (
+                      <span className="text-slate-400">–</span>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">
+                    {record.planFee != null ? (
+                      <span className="font-medium text-slate-900">{`Rp${record.planFee.toLocaleString('id-ID')}`}</span>
+                    ) : (
+                      <span className="text-slate-400">–</span>
+                    )}
+                  </td>
+                  <td className="max-w-xs px-4 py-3">
+                    {record.planFeeReason ? (
+                      <span className="break-words text-slate-700">{record.planFeeReason}</span>
+                    ) : (
+                      <span className="text-slate-400">–</span>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3">
+                    {record.formLang ? (
+                      <span className="inline-flex rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
+                        {record.formLang.toUpperCase()}
+                      </span>
+                    ) : (
+                      <span className="text-slate-400">–</span>
+                    )}
+                  </td>
+                  {isOwner ? (
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => void deleteRecord(record)}
+                        disabled={deletingId === record.id}
+                        aria-label={tx(`Hapus ${record.name}`, `Delete ${record.name}`)}
+                        className="cursor-pointer rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-700 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {deletingId === record.id ? tx('Menghapus…', 'Deleting…') : tx('Hapus', 'Delete')}
+                      </button>
+                    </td>
+                  ) : null}
+                </tr>
+              )
+            })}
             {!isLoading && report?.records.length === 0 ? (
               <tr>
-                <td colSpan={isOwner ? 6 : 5} className="px-4 py-8 text-center text-slate-500">
+                <td colSpan={isOwner ? 12 : 11} className="px-4 py-8 text-center text-slate-500">
                   Belum ada pendaftar.
                 </td>
               </tr>

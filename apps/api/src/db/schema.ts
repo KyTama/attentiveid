@@ -562,6 +562,13 @@ export const freeSessionSubmissions = pgTable('free_session_submissions', {
     email: text('email'),
     keluhan: text('keluhan').notNull(),
     keluhanDetail: text('keluhan_detail'),
+    planIntent: text('plan_intent'),
+    planGoal: text('plan_goal'),
+    planSessions: integer('plan_sessions'),
+    planFee: integer('plan_fee'),
+    planFeeReason: text('plan_fee_reason'),
+    planCommittedAt: timestamp('plan_committed_at', { withTimezone: true, mode: 'string' }),
+    formLang: text('form_lang'),
     agreedAt: timestamp('agreed_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
     /** When the row was written to the Google Sheet (null = not yet). */

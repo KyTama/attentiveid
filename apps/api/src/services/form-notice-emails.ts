@@ -4,6 +4,7 @@
  *  - to staff (the admin inbox), so someone opens the entry in the dashboard and follows up.
  */
 
+import { planIntentLabel, type FreeSessionLang, type FreeSessionPlan, type FreeSessionPlanIntent } from '@attentiveid/shared'
 import { esc, shell, type BuiltMail } from './mhcu-payment-emails'
 
 const origin = (value?: string): string => (value || 'https://attentiveid.com').replace(/\/$/, '')
@@ -102,29 +103,60 @@ export const buildGscStaffEmail = (input: GscStaffInput): BuiltMail => {
 
 export interface FreeSessionReceivedInput {
     name: string
+    lang?: FreeSessionLang | null
+    intent?: FreeSessionPlanIntent | null
     siteOrigin?: string
 }
 
 /** To the visitor who left an e-mail address on the free session form (the e-mail is optional on the form). */
 export const buildFreeSessionReceivedEmail = (input: FreeSessionReceivedInput): BuiltMail => {
+    const lang: FreeSessionLang = input.lang === 'en' ? 'en' : 'id'
+    const isSingle = input.intent === 'satu'
     const site = origin(input.siteOrigin)
-    const hello = `Halo ${esc(input.name)},`
-    const inner = clientBody('SESI GRATIS', 'Pendaftaran Anda sudah masuk', [
-        hello,
-        'Terima kasih sudah mendaftar First Free Session Consultation di Attentive. Data Anda sudah kami terima.',
-        'Tim kami akan menghubungi Anda lewat WhatsApp pada nomor yang Anda isi. Mohon pastikan nomor tersebut aktif.',
-        'Jika data perlu diubah, balas email ini atau hubungi kami lewat WhatsApp.',
-    ])
-    const text = [
-        `Halo ${input.name},`,
-        '',
-        'Terima kasih sudah mendaftar First Free Session Consultation di Attentive. Data Anda sudah kami terima.',
-        'Tim kami akan menghubungi Anda lewat WhatsApp pada nomor yang Anda isi. Mohon pastikan nomor tersebut aktif.',
-        'Jika data perlu diubah, balas email ini atau hubungi kami lewat WhatsApp.',
-        '',
-        'attentiveid.com | contact@attentiveid.com',
-    ].join('\n')
-    return { subject: 'Pendaftaran Sesi Gratis Anda sudah kami terima', html: shell(site, 'SESI GRATIS', inner, clientFooter('id')), text }
+    const copy =
+        lang === 'en'
+            ? isSingle
+                ? {
+                      subject: 'We received your regular session inquiry',
+                      kicker: 'REGULAR SESSION',
+                      title: 'Your inquiry has arrived',
+                      hello: `Hello ${input.name},`,
+                      body: 'Thank you for reaching out to Attentive. We have received your request for a single regular counseling session.',
+                      next: 'Our admin team will contact you via WhatsApp at the number you provided with session options and scheduling details.',
+                      edit: 'If anything needs to be updated, reply to this e-mail or contact us via WhatsApp.',
+                  }
+                : {
+                      subject: 'We received your Free Session registration',
+                      kicker: 'FREE SESSION',
+                      title: 'Your registration has arrived',
+                      hello: `Hello ${input.name},`,
+                      body: 'Thank you for registering for the First Free Session Consultation at Attentive. We have received your details.',
+                      next: 'Our team will contact you via WhatsApp at the number you provided. Please make sure the number is active.',
+                      edit: 'If anything needs to be updated, reply to this e-mail or contact us via WhatsApp.',
+                  }
+            : isSingle
+              ? {
+                    subject: 'Permintaan info sesi reguler Anda sudah kami terima',
+                    kicker: 'SESI REGULER',
+                    title: 'Permintaan Anda sudah masuk',
+                    hello: `Halo ${input.name},`,
+                    body: 'Terima kasih sudah menghubungi Attentive. Permintaan informasi untuk satu sesi konseling reguler Anda sudah kami terima.',
+                    next: 'Tim admin kami akan menghubungi Anda lewat WhatsApp pada nomor yang Anda isi untuk menjelaskan pilihan sesi dan jadwal.',
+                    edit: 'Jika data perlu diubah, balas email ini atau hubungi kami lewat WhatsApp.',
+                }
+              : {
+                    subject: 'Pendaftaran Sesi Gratis Anda sudah kami terima',
+                    kicker: 'SESI GRATIS',
+                    title: 'Pendaftaran Anda sudah masuk',
+                    hello: `Halo ${input.name},`,
+                    body: 'Terima kasih sudah mendaftar First Free Session Consultation di Attentive. Data Anda sudah kami terima.',
+                    next: 'Tim kami akan menghubungi Anda lewat WhatsApp pada nomor yang Anda isi. Mohon pastikan nomor tersebut aktif.',
+                    edit: 'Jika data perlu diubah, balas email ini atau hubungi kami lewat WhatsApp.',
+                }
+
+    const inner = clientBody(copy.kicker, copy.title, [esc(copy.hello), copy.body, copy.next, copy.edit])
+    const text = [copy.hello, '', copy.body, copy.next, copy.edit, '', 'attentiveid.com | contact@attentiveid.com'].join('\n')
+    return { subject: copy.subject, html: shell(site, copy.kicker, inner, clientFooter(lang)), text }
 }
 
 export interface FreeSessionStaffInput {
@@ -135,27 +167,52 @@ export interface FreeSessionStaffInput {
     email: string | null
     keluhan: string
     keluhanDetail: string | null
+    plan?: FreeSessionPlan | null
     siteOrigin?: string
 }
 
 /** To the admin inbox: someone signed up for the free session, so staff should contact them on WhatsApp. For staff only. */
 export const buildFreeSessionStaffEmail = (input: FreeSessionStaffInput): BuiltMail => {
     const link = `${origin(input.siteOrigin)}/dashboard/free-session`
-    const inner = `<p style="margin:0 0 4px 0;font-size:11px;letter-spacing:1.4px;font-weight:bold;color:#667085">SESI GRATIS BARU</p><p style="margin:0 0 12px 0;font-size:19px;line-height:1.3;font-weight:bold;color:#142B51">Hubungi lewat WhatsApp</p><table role="presentation" cellpadding="0" cellspacing="0" style="font-size:13.5px;margin:0 0 16px 0">${row('Nama', input.name)}${row('Usia', String(input.age))}${row('Jenis kelamin', input.gender ?? '-')}${row('WhatsApp', input.phone)}${row('Email', input.email ?? '-')}${row('Keluhan', input.keluhan)}${row('Detail', input.keluhanDetail ?? '-')}</table>${button(link, 'Buka daftar pendaftar')}`
+    const plan = input.plan ?? null
+    const isSingle = plan?.intent === 'satu'
+    const kicker = isSingle ? 'SESI GRATIS · 1 SESI REGULER' : 'SESI GRATIS BARU'
+    const subject = isSingle ? `[Sesi Gratis · 1 Sesi Reguler] Pendaftar baru · ${input.name}` : `[Sesi Gratis] Pendaftar baru · ${input.name}`
+    const planRows: Array<[string, string]> = !plan
+        ? []
+        : isSingle
+          ? [
+                ['Rencana', 'Hanya satu sesi'],
+                ['Bahasa', plan.lang.toUpperCase()],
+            ]
+          : [
+                ['Rencana', planIntentLabel(plan.intent)],
+                ['Tujuan', plan.goal ?? '-'],
+                ['Perkiraan sesi', plan.plannedSessions != null ? `${plan.plannedSessions} sesi` : '-'],
+                ['Usulan biaya/sesi', plan.feePerSession != null ? `Rp${plan.feePerSession.toLocaleString('id-ID')}` : '-'],
+                ['Alasan biaya', plan.feeReason ?? '-'],
+                ['Komitmen', plan.committed ? 'Ya' : '-'],
+                ['Bahasa', plan.lang.toUpperCase()],
+            ]
+    const allRows: Array<[string, string]> = [
+        ['Nama', input.name],
+        ['Usia', String(input.age)],
+        ['Jenis kelamin', input.gender ?? '-'],
+        ['WhatsApp', input.phone],
+        ['Email', input.email ?? '-'],
+        ['Keluhan', input.keluhan],
+        ['Detail', input.keluhanDetail ?? '-'],
+        ...planRows,
+    ]
+    const inner = `<p style="margin:0 0 4px 0;font-size:11px;letter-spacing:1.4px;font-weight:bold;color:#667085">${esc(kicker)}</p><p style="margin:0 0 12px 0;font-size:19px;line-height:1.3;font-weight:bold;color:#142B51">Hubungi lewat WhatsApp</p><table role="presentation" cellpadding="0" cellspacing="0" style="font-size:13.5px;margin:0 0 16px 0">${allRows.map(([label, value]) => row(label, value)).join('')}</table>${button(link, 'Buka daftar pendaftar')}`
     const text = [
-        'SESI GRATIS BARU',
+        kicker,
         '',
-        `Nama: ${input.name}`,
-        `Usia: ${input.age}`,
-        `Jenis kelamin: ${input.gender ?? '-'}`,
-        `WhatsApp: ${input.phone}`,
-        `Email: ${input.email ?? '-'}`,
-        `Keluhan: ${input.keluhan}`,
-        `Detail: ${input.keluhanDetail ?? '-'}`,
+        ...allRows.map(([label, value]) => `${label}: ${value}`),
         '',
         `Buka di dasbor: ${link}`,
         '',
         FOOTER_STAFF,
     ].join('\n')
-    return { subject: `[Sesi Gratis] Pendaftar baru · ${input.name}`, html: shell(origin(input.siteOrigin), 'UNTUK STAF', inner, FOOTER_STAFF), text }
+    return { subject, html: shell(origin(input.siteOrigin), 'UNTUK STAF', inner, FOOTER_STAFF), text }
 }
