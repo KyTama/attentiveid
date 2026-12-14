@@ -1,0 +1,45 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const load = async () => {
+  vi.resetModules()
+  return import('@/features/tracking/google-tag')
+}
+
+describe('booking funnel tracking', () => {
+  beforeEach(() => {
+    delete window.gtag
+    window.dataLayer = undefined
+    vi.stubGlobal('fetch', vi.fn(async () => ({ json: async () => ({ id: 'AW-123456789', label: 'AbC-D_efGh12', whatsappLabel: 'Wa1-D_efGh12' }) })))
+  })
+
+  it('sends each step once and ignores steps outside 1-6', async () => {
+    const { trackBookingStep, loadGoogleTag } = await load()
+    await loadGoogleTag()
+    const spy = vi.spyOn(window, 'gtag')
+    trackBookingStep(2)
+    trackBookingStep(2)
+    trackBookingStep(7)
+    trackBookingStep(0)
+    await new Promise((r) => setTimeout(r, 0))
+    const events = spy.mock.calls.filter((c) => c[1] === 'booking_step')
+    expect(events).toHaveLength(1)
+    expect(events[0][2]).toMatchObject({ step_number: 2 })
+  })
+
+  it('reports the WhatsApp click with its own conversion label', async () => {
+    const { trackWhatsAppClick, loadGoogleTag } = await load()
+    await loadGoogleTag()
+    const spy = vi.spyOn(window, 'gtag')
+    trackWhatsAppClick('BK-1')
+    await new Promise((r) => setTimeout(r, 0))
+    expect(spy.mock.calls.some((c) => c[1] === 'conversion' && (c[2] as { send_to: string }).send_to === 'AW-123456789/Wa1-D_efGh12')).toBe(true)
+  })
+
+  it('does nothing when no Google tag ID is saved', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ json: async () => ({ id: '', label: '' }) })))
+    const { trackBookingStep } = await load()
+    trackBookingStep(1)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(window.gtag).toBeUndefined()
+  })
+})

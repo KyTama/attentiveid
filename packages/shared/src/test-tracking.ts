@@ -210,6 +210,8 @@ export interface AdTrackerSettings {
   googleTagId: string
   /** The conversion label of the booking conversion, when Google Ads gives one. */
   googleConversionLabel: string
+  /** The conversion label for a click on the WhatsApp button after a booking; empty = only an event is sent. */
+  googleWhatsappLabel: string
   /** Who is e-mailed about a new booking from the site (comma separated); empty = nobody. */
   bookingNotifyEmail: string
 }
@@ -229,6 +231,7 @@ export const DEFAULT_AD_SETTINGS: AdTrackerSettings = {
   testEventCode: '',
   googleTagId: '',
   googleConversionLabel: '',
+  googleWhatsappLabel: '',
   bookingNotifyEmail: 'contact@attentiveid.com',
 }
 
@@ -270,6 +273,7 @@ export function changeAdSettings(current: AdTrackerSettings, change: unknown): {
   apply('googleTagId', string((value) => value === '' || GOOGLE_TAG_ID.test(value)))
   apply('bookingNotifyEmail', string((value) => value === '' || (value.length <= 500 && value.split(',').every((item) => EMAIL.test(item.trim())))))
   apply('googleConversionLabel', string((value) => value === '' || GOOGLE_CONVERSION_LABEL.test(value)))
+  apply('googleWhatsappLabel', string((value) => value === '' || GOOGLE_CONVERSION_LABEL.test(value)))
   return { settings, invalid }
 }
 
