@@ -89,6 +89,25 @@ describe('ad tracker', () => {
         expect((await call('GET', '/api/admin/ad-tracker/settings', owner)).body.secrets.metaToken).toBe(false);
     });
 
+    it('accepts a page the owner added, refuses an unknown one, and filters the report by page', async () => {
+        const { call, hook } = make(KEY);
+        const mhcu = { test: 'mhcu', submissionId: 'M-1', utm_content: '120009', utm_campaign: 'Cek Awal' };
+        expect((await hook(mhcu, KEY)).status).toBe(400);
+        const bad = await call('PUT', '/api/admin/ad-tracker/settings', owner, { settings: { trackedPages: [{ key: 'acm', label: 'Dup', url: 'https://x.example/' }] } });
+        expect(bad.body.invalid).toEqual(['trackedPages']);
+        const ok = await call('PUT', '/api/admin/ad-tracker/settings', owner, { settings: { trackedPages: [{ key: 'mhcu', label: 'Cek Awal', url: 'https://attentiveid.com/mhcu' }] } });
+        expect(ok.status).toBe(200);
+        expect((await hook(mhcu, KEY)).body).toMatchObject({ counted: true });
+        expect((await hook({ test: 'mhcu', type: 'visit', ref: 'browser-1', utm_content: '120009' }, KEY, 'test-event')).body).toMatchObject({ counted: true });
+        await hook({ ...done, utm_content: '120001' }, KEY);
+        const view = (await call('GET', '/api/admin/ad-tracker?from=2026-12-01&to=2026-12-05', admin)).body;
+        expect(view.pages.map((item: { key: string }) => item.key)).toEqual(['acm', 'mhcu']);
+        expect(view.report.totals.done).toBe(2);
+        const only = (await call('GET', '/api/admin/ad-tracker?from=2026-12-01&to=2026-12-05&page=mhcu', admin)).body;
+        expect(only.report.totals).toMatchObject({ done: 1, visits: 1 });
+        expect(only.report.ads.map((row: { adId: string }) => row.adId)).toEqual(['120009']);
+    });
+
     it('puts Meta spend beside our own counts', async () => {
         const row = { date_start: '2026-12-04', ad_id: '120001', ad_name: 'Video', campaign_name: 'Tes Minat (Meta)', spend: '90000', inline_link_clicks: '40' };
         const { call, hook, asked } = make(KEY, [{ body: { data: [row], paging: { next: 'https://evil.example/next' } } }]);

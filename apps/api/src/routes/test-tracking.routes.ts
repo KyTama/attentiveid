@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Elysia } from 'elysia';
 import {
-    AD_SECRETS, buildAdReport, changeAdSettings, DEFAULT_AD_SETTINGS, jakartaDay, readTestCompletion, readTestEvent,
+    AD_SECRETS, buildAdReport, changeAdSettings, DEFAULT_AD_SETTINGS, jakartaDay, readTestCompletion, readTestEvent, TRACKED_TESTS, trackedPageKeys,
     type AdTrackerSettings, type AdTrackerView
 } from '@attentiveid/shared';
 import type { UserDto } from '@attentiveid/shared';
@@ -127,14 +127,14 @@ export const createTestTrackingRoutes = (dependencies: TestTrackingRoutesDepende
         .post('/api/hooks/test-completion', async ({ body, headers, set }: any) => {
             const refused = await refuse(String(headers['x-tracking-key'] ?? ''), set);
             if (refused) return refused;
-            const completion = readTestCompletion(body, now());
+            const completion = readTestCompletion(body, now(), trackedPageKeys(settingsFrom(await repository.readSettings()).trackedPages));
             if (!completion) return fail(set, 400, 'Unknown test or ID.');
             return { status: 'success', counted: await repository.add(completion) };
         }, { detail: { tags: ['Ad tracker'], summary: 'Record one finished and saved test (shared key)' } })
         .post('/api/hooks/test-event', async ({ body, headers, set }: any) => {
             const refused = await refuse(String(headers['x-tracking-key'] ?? ''), set);
             if (refused) return refused;
-            const event = readTestEvent(body, now());
+            const event = readTestEvent(body, now(), trackedPageKeys(settingsFrom(await repository.readSettings()).trackedPages));
             if (!event) return fail(set, 400, 'Unknown test, type or ID.');
             return { status: 'success', counted: await repository.addEvent(event) };
         }, { detail: { tags: ['Ad tracker'], summary: 'Record a visit or a start (shared key)' } })
@@ -155,10 +155,11 @@ export const createTestTrackingRoutes = (dependencies: TestTrackingRoutesDepende
                 repository.lastReceivedAt()
             ]);
             const settings = settingsFrom(stored);
-            const input = { completions, events, spend, campaign: query.campaign || undefined, adId: query.ad || undefined };
+            const input = { completions, events, spend, campaign: query.campaign || undefined, adId: query.ad || undefined, page: query.page || undefined };
             const view: AdTrackerView = {
                 from,
                 to,
+                pages: [...TRACKED_TESTS.map((item) => ({ key: item.key, label: item.label })), ...settings.trackedPages.map((page) => ({ key: page.key, label: page.label }))],
                 report: buildAdReport({ ...input, from, to }),
                 previous: buildAdReport({ ...input, from: earlierFrom, to: shift(from, -1) }).totals,
                 targetCost: settings.targetCost,
