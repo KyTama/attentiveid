@@ -240,7 +240,7 @@ describe('/booking page', () => {
     expect(await screen.findByText('ATT-261115-ABCD')).toBeInTheDocument()
     const waLink = screen.getByRole('link', { name: /konfirmasi via whatsapp admin/i })
     expect(waLink).toHaveAttribute('href', expect.stringContaining('https://wa.me/6285156410912'))
-    expect(fbqMock).toHaveBeenCalledTimes(1)
+    expect(fbqMock.mock.calls.filter((call) => call[0] === 'track')).toHaveLength(1)
     expect(fbqMock).toHaveBeenCalledWith('track', 'Lead', {}, { eventID: 'booking-uuid-1' })
   }, 45000)
 

@@ -14,6 +14,7 @@ declare global {
 interface TagSettings {
   id: string
   label: string
+  whatsappLabel: string
 }
 
 let loading: Promise<TagSettings | null> | null = null
@@ -21,7 +22,7 @@ let loading: Promise<TagSettings | null> | null = null
 export const loadGoogleTag = (): Promise<TagSettings | null> => {
   loading ??= (async () => {
     const response = await fetch('/api/content/google-tag')
-    const json = (await response.json()) as Partial<TagSettings>
+    const json = (await response.json()) as Partial<Record<keyof TagSettings, unknown>>
     const id = typeof json.id === 'string' && GOOGLE_TAG_ID.test(json.id) ? json.id : ''
     if (!id) return null
     window.dataLayer = window.dataLayer ?? []
@@ -36,7 +37,8 @@ export const loadGoogleTag = (): Promise<TagSettings | null> => {
     script.async = true
     script.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(id)}`
     document.head.appendChild(script)
-    return { id, label: typeof json.label === 'string' && GOOGLE_CONVERSION_LABEL.test(json.label) ? json.label : '' }
+    const pick = (v: unknown) => (typeof v === 'string' && GOOGLE_CONVERSION_LABEL.test(v) ? v : '')
+    return { id, label: pick(json.label), whatsappLabel: pick(json.whatsappLabel) }
   })().catch(() => null)
   return loading
 }
@@ -51,4 +53,26 @@ export const fromGoogleAd = (search: string): boolean => {
 export const reportBookingToGoogle = async (bookingCode: string): Promise<void> => {
   const tag = await loadGoogleTag()
   if (tag?.label) window.gtag?.('event', 'conversion', { send_to: `${tag.id}/${tag.label}`, transaction_id: bookingCode })
+}
+
+const sentSteps = new Set<number>()
+
+/** A visitor reached a booking step (1 to 6), counted once per visit. Needs no consent data: only the step number is sent. */
+export const trackBookingStep = (step: number): void => {
+  if (!Number.isInteger(step) || step < 1 || step > 6 || sentSteps.has(step)) return
+  sentSteps.add(step)
+  void loadGoogleTag().then((tag) => {
+    if (tag) window.gtag?.('event', 'booking_step', { step_number: step, event_label: `step${step}` })
+  })
+  window.fbq?.('trackCustom', 'BookingStep', { step_number: step })
+}
+
+/** A visitor clicked the WhatsApp button on the thank-you screen. */
+export const trackWhatsAppClick = (bookingCode: string): void => {
+  void loadGoogleTag().then((tag) => {
+    if (!tag) return
+    window.gtag?.('event', 'booking_whatsapp_click', { booking_code: bookingCode })
+    if (tag.whatsappLabel) window.gtag?.('event', 'conversion', { send_to: `${tag.id}/${tag.whatsappLabel}` })
+  })
+  window.fbq?.('trackCustom', 'BookingWhatsAppClick')
 }

@@ -31,6 +31,7 @@ import {
 import { INTERACTIVE_SPRING } from '@/lib/motion'
 import { captureAttribution, type Attribution } from '../attribution'
 import { BOOKING_TEXT, TERMS_CONTENT, type BookingLang } from '../booking-i18n'
+import { trackBookingStep, trackWhatsAppClick } from '@/features/tracking/google-tag'
 import { openThankYou, rememberBooking } from '../done'
 import { fetchBookingPsychologists, submitPublicBooking } from '../service'
 import { COUNTRIES, getCityLabel, getGmtOffset, localToWib } from '../timezone-data'
@@ -278,6 +279,10 @@ export function BookingForm({
       psychScheduleSun: matched.scheduleSun ?? '',
     }))
   }, [catalog, data.psychologistSlug, data.psychologist, data.mode])
+
+  useEffect(() => {
+    trackBookingStep(step)
+  }, [step])
 
   useEffect(() => {
     if (step === 7) return
@@ -1602,6 +1607,7 @@ export function BookingSent({
           <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3">
             <motion.a
               href={waUrl}
+              onClick={() => trackWhatsAppClick(bookingCode)}
               target="_blank"
               rel="noopener noreferrer"
               whileHover={{ y: -1 }}
