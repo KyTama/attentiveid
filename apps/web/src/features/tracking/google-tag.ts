@@ -60,12 +60,28 @@ export const reportBookingToGoogle = async (bookingCode: string): Promise<void> 
 
 const sentSteps = new Set<number>()
 
+/**
+ * The "Step N reached" conversions in the Google Ads account below: Secondary, so they are reported but never steer bidding.
+ * Labels only mean something inside that account, so nothing is sent if the portal holds another tag ID.
+ */
+const STEP_ACCOUNT = 'AW-18617562831'
+const STEP_LABELS: Partial<Record<number, string>> = {
+  2: '9KnfCMDOtMwdEM_txa1F',
+  3: 'QMx5CMPOtMwdEM_txa1F',
+  4: 'uKrRCMbOtMwdEM_txa1F',
+  5: 'Qy2XCMnOtMwdEM_txa1F',
+  6: 'qioyCMzOtMwdEM_txa1F',
+}
+
 /** A visitor reached a booking step (1 to 6), counted once per visit. Needs no consent data: only the step number is sent. */
 export const trackBookingStep = (step: number): void => {
   if (!Number.isInteger(step) || step < 1 || step > 6 || sentSteps.has(step)) return
   sentSteps.add(step)
   void loadGoogleTag().then((tag) => {
-    if (tag) window.gtag?.('event', 'booking_step', { step_number: step, event_label: `step${step}` })
+    if (!tag) return
+    window.gtag?.('event', 'booking_step', { step_number: step, event_label: `step${step}` })
+    const label = tag.id === STEP_ACCOUNT ? STEP_LABELS[step] : undefined
+    if (label) window.gtag?.('event', 'conversion', { send_to: `${tag.id}/${label}` })
   })
   window.fbq?.('trackCustom', 'BookingStep', { step_number: step })
 }
