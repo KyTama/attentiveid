@@ -35,6 +35,17 @@ describe('booking funnel tracking', () => {
     expect(spy.mock.calls.some((c) => c[1] === 'conversion' && (c[2] as { send_to: string }).send_to === 'AW-123456789/Wa1-D_efGh12')).toBe(true)
   })
 
+  it('turns off ad personalisation before the tag is configured', async () => {
+    const { loadGoogleTag } = await load()
+    await loadGoogleTag()
+    const calls = (window.dataLayer ?? []).map((entry) => Array.from(entry as ArrayLike<unknown>))
+    const consent = calls.findIndex((call) => call[0] === 'consent' && call[1] === 'default')
+    const config = calls.findIndex((call) => call[0] === 'config')
+    expect(consent).toBeGreaterThanOrEqual(0)
+    expect(consent).toBeLessThan(config)
+    expect(calls[consent]![2]).toMatchObject({ ad_personalization: 'denied', ad_user_data: 'denied', ad_storage: 'granted' })
+  })
+
   it('does nothing when no Google tag ID is saved', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ json: async () => ({ id: '', label: '' }) })))
     const { trackBookingStep } = await load()

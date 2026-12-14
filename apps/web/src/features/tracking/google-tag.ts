@@ -31,6 +31,9 @@ export const loadGoogleTag = (): Promise<TagSettings | null> => {
       // eslint-disable-next-line prefer-rest-params
       window.dataLayer!.push(arguments)
     }
+    // This is a mental-health service: no personalised ads and no remarketing lists. Ad storage stays on so a visit that came from a
+    // Google ad click is still recognised and conversions still count. Must run before 'config'.
+    window.gtag('consent', 'default', { ad_storage: 'granted', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' })
     window.gtag('js', new Date())
     window.gtag('config', id)
     const script = document.createElement('script')
