@@ -1342,6 +1342,19 @@ export const testEvents = pgTable('test_events', {
     index('test_events_day_idx').on(table.day)
 ]);
 
+// How far people get in the booking form, per site. One row per visit and step; a random visit id, never an identity.
+export const bookingFunnelEvents = pgTable('booking_funnel_events', {
+    id: uuid('id').defaultRandom().primaryKey(),
+    site: text('site').$type<'attentiveid' | 'zite'>().notNull(),
+    ref: text('ref').notNull(),
+    step: integer('step').notNull(),
+    day: text('day').notNull(),
+    receivedAt: timestamp('received_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull()
+}, (table) => [
+    uniqueIndex('booking_funnel_once_idx').on(table.site, table.ref, table.step),
+    index('booking_funnel_day_idx').on(table.day)
+]);
+
 // What Meta reports per ad per day, fetched with the owner's read-only token.
 export const adSpendDaily = pgTable('ad_spend_daily', {
     day: text('day').notNull(),

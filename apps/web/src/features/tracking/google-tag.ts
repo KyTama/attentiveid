@@ -3,6 +3,7 @@
  * from a Google ad, on the booking page and on the booking thank-you page. Never in the portal or on the assessment forms.
  */
 import { GOOGLE_CONVERSION_LABEL, GOOGLE_TAG_ID } from '@attentiveid/shared'
+import { reportBookingFunnelStep } from './booking-funnel'
 
 declare global {
   interface Window {
@@ -77,6 +78,7 @@ const STEP_LABELS: Partial<Record<number, string>> = {
 export const trackBookingStep = (step: number): void => {
   if (!Number.isInteger(step) || step < 1 || step > 6 || sentSteps.has(step)) return
   sentSteps.add(step)
+  reportBookingFunnelStep(step)
   void loadGoogleTag().then((tag) => {
     if (!tag) return
     window.gtag?.('event', 'booking_step', { step_number: step, event_label: `step${step}` })
