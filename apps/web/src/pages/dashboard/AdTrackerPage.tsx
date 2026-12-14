@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { jakartaDay, TRACKED_TESTS, type AdTrackerView } from '@attentiveid/shared'
+import { jakartaDay, type AdTrackerView } from '@attentiveid/shared'
 import { Connections } from '@/features/ad-tracker/Connections'
 import { ask, card, field, label, quiet, rupiah } from '@/features/ad-tracker/parts'
 import { AdsTable, Funnel, Health, Overview } from '@/features/ad-tracker/views'
@@ -15,7 +15,7 @@ export function AdTrackerPage() {
   const { tx } = useTx()
   const [tab, setTab] = useState<Tab>('overview')
   const [period, setPeriod] = useState('30')
-  const [filter, setFilter] = useState({ from: daysAgo(29), to: daysAgo(0), campaign: '', ad: '' })
+  const [filter, setFilter] = useState({ from: daysAgo(29), to: daysAgo(0), campaign: '', ad: '', page: '' })
   const [view, setView] = useState<AdTrackerView | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [tried, setTried] = useState<number | null>(null)
@@ -54,7 +54,7 @@ export function AdTrackerPage() {
     <div className="mx-auto max-w-5xl space-y-4 pb-12">
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl" data-route-heading tabIndex={-1}>{tx('Pelacak Iklan', 'Ad Tracker')}</h1>
-        <p className="mt-1 text-sm text-slate-600">{tx(`${TRACKED_TESTS[0].label}. Tanpa jawaban, skor, hasil, atau identitas peserta.`, `${TRACKED_TESTS[0].label}. No answers, scores, results or participant identities.`)}</p>
+        <p className="mt-1 text-sm text-slate-600">{tx('Halaman dan tes yang dipasangi iklan. Tanpa jawaban, skor, hasil, atau identitas peserta.', 'The pages and tests that ads send people to. No answers, scores, results or participant identities.')}</p>
       </div>
       <div aria-label={tx('Bagian pelacak', 'Tracker sections')} className="flex flex-wrap gap-x-5 gap-y-1 border-b border-slate-200" role="tablist">
         {tabs.map(([key, id, en]) => (
@@ -69,7 +69,7 @@ export function AdTrackerPage() {
       {view?.health.syncError && filtered && <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status">Meta: {view.health.syncError}</p>}
 
       {filtered && (
-        <div className={`${card} grid gap-3 sm:grid-cols-2 lg:grid-cols-4`}>
+        <div className={`${card} grid gap-3 sm:grid-cols-2 lg:grid-cols-5`}>
           <label className={label}>
             {tx('Periode', 'Period')}
             <select className={field} onChange={(event) => choosePeriod(event.target.value)} value={period}>
@@ -84,6 +84,15 @@ export function AdTrackerPage() {
               <label className={label}>{tx('Dari tanggal', 'From')}<input className={field} onChange={(event) => set('from')(event.target.value)} type="date" value={filter.from} /></label>
               <label className={label}>{tx('Sampai tanggal', 'To')}<input className={field} onChange={(event) => set('to')(event.target.value)} type="date" value={filter.to} /></label>
             </>
+          )}
+          {(view?.pages?.length ?? 0) > 1 && (
+            <label className={label}>
+              {tx('Halaman', 'Page')}
+              <select className={field} onChange={(event) => set('page')(event.target.value)} value={filter.page}>
+                <option value="">{tx('Semua', 'All')}</option>
+                {choices((view?.pages ?? []).map((item) => item.key), filter.page).map((value) => <option key={value} value={value}>{view?.pages.find((item) => item.key === value)?.label ?? value}</option>)}
+              </select>
+            </label>
           )}
           <label className={label}>
             Campaign

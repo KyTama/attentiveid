@@ -8,6 +8,19 @@ import { jakartaDay } from './traffic'
 
 export const TRACKED_TESTS = [{ key: 'acm', label: 'Attentive Career Map' }] as const
 
+/** A page or test the owner added in the portal. Its own server reports to us with this key as `test`. */
+export interface AdPage {
+  key: string
+  label: string
+  url: string
+}
+
+export const PAGE_KEY = /^[a-z0-9][a-z0-9-]{1,29}$/
+const MAX_PAGES = 20
+
+/** The built-in test plus the pages added in the portal. */
+export const trackedPageKeys = (extra: readonly AdPage[] = []): string[] => [...TRACKED_TESTS.map((item) => item.key), ...extra.map((item) => item.key)]
+
 /** Pasted into the ad's "URL parameters" box in Ads Manager; Meta fills the braces in. */
 export const AD_URL_PARAMETERS = 'utm_source=meta&utm_medium=paid&utm_campaign={{campaign.name}}&utm_content={{ad.id}}'
 
@@ -94,14 +107,13 @@ const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
 // eslint-disable-next-line no-control-regex
 const label = (value: unknown) => text(value).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, MAX_LABEL)
 const fields = (body: unknown) => (body && typeof body === 'object' ? body : {}) as Record<string, unknown>
-const known = (test: string) => TRACKED_TESTS.some((item) => item.key === test)
 /** What the test system sends. Anything beyond these fields is ignored and never stored. */
-export function readTestCompletion(body: unknown, now: Date): TestCompletion | null {
+export function readTestCompletion(body: unknown, now: Date, pages: readonly string[] = trackedPageKeys()): TestCompletion | null {
   const input = fields(body)
   const test = text(input.test)
   const submissionId = text(input.submissionId)
   const participantId = text(input.participantId)
-  if (!known(test) || !ID.test(submissionId) || (participantId && !ID.test(participantId))) return null
+  if (!pages.includes(test) || !ID.test(submissionId) || (participantId && !ID.test(participantId))) return null
   const sent = Date.parse(text(input.completedAt))
   const believable = sent <= now.getTime() && now.getTime() - sent <= MAX_BACKDATE_MS
   return {
@@ -116,12 +128,12 @@ export function readTestCompletion(body: unknown, now: Date): TestCompletion | n
   }
 }
 
-export function readTestEvent(body: unknown, now: Date): TestEvent | null {
+export function readTestEvent(body: unknown, now: Date, pages: readonly string[] = trackedPageKeys()): TestEvent | null {
   const input = fields(body)
   const test = text(input.test)
   const type = TEST_EVENT_TYPES.find((item) => item === text(input.type))
   const ref = text(input.ref)
-  if (!known(test) || !type || !ID.test(ref)) return null
+  if (!pages.includes(test) || !type || !ID.test(ref)) return null
   return { test, type, ref, day: jakartaDay(now), utmCampaign: label(input.utm_campaign), utmContent: label(input.utm_content) }
 }
 
@@ -136,6 +148,8 @@ export interface AdReportInput {
   to: string
   campaign?: string
   adId?: string
+  /** Only this page or test. Meta's spend is kept for the ads that sent people to it. */
+  page?: string
 }
 
 /** Puts Meta's numbers beside our own counts, matched by ad ID. */
@@ -146,14 +160,15 @@ export function buildAdReport(input: AdReportInput): AdReport {
   for (const item of input.spend) fromMeta.set(item.adId, item)
   const campaignOf = (adId: string, typed: string) => fromMeta.get(adId)?.campaign || typed
 
-  type Item = { day: string; adId: string; campaign: string; add: Partial<AdTotals>; participant?: string | null }
+  type Item = { day: string; adId: string; campaign: string; add: Partial<AdTotals>; participant?: string | null; page?: string }
   const items: Item[] = [
     ...input.spend.map((s) => ({ day: s.day, adId: s.adId, campaign: s.campaign, add: { spend: s.spend, clicks: s.clicks } })),
-    ...input.events.map((e) => ({ day: e.day, adId: e.utmContent, campaign: campaignOf(e.utmContent, e.utmCampaign), add: e.type === 'visit' ? { visits: 1 } : { starts: 1 } })),
-    ...input.completions.map((c) => ({ day: jakartaDay(new Date(c.completedAt)), adId: c.utmContent, campaign: campaignOf(c.utmContent, c.utmCampaign), add: { done: 1 }, participant: c.participantId })),
+    ...input.events.map((e) => ({ day: e.day, adId: e.utmContent, campaign: campaignOf(e.utmContent, e.utmCampaign), add: e.type === 'visit' ? { visits: 1 } : { starts: 1 }, page: e.test })),
+    ...input.completions.map((c) => ({ day: jakartaDay(new Date(c.completedAt)), adId: c.utmContent, campaign: campaignOf(c.utmContent, c.utmCampaign), add: { done: 1 }, participant: c.participantId, page: c.test })),
   ].filter((item) => inRange(item.day))
 
-  const chosen = items.filter((item) => (!input.campaign || item.campaign === input.campaign) && (!input.adId || item.adId === input.adId))
+  const pageAds = input.page ? new Set(items.filter((item) => item.page === input.page).map((item) => item.adId)) : null
+  const chosen = items.filter((item) => (pageAds ? (item.page ? item.page === input.page : pageAds.has(item.adId)) : true) && (!input.campaign || item.campaign === input.campaign) && (!input.adId || item.adId === input.adId))
   const totals = empty()
   const ads = new Map<string, AdRow>()
   const days = new Map<string, { day: string } & AdTotals>()
@@ -214,6 +229,8 @@ export interface AdTrackerSettings {
   googleWhatsappLabel: string
   /** Who is e-mailed about a new booking from the site (comma separated); empty = nobody. */
   bookingNotifyEmail: string
+  /** Other pages or tests that report to the tracker, besides Career Map. */
+  trackedPages: AdPage[]
 }
 
 export const DEFAULT_AD_SETTINGS: AdTrackerSettings = {
@@ -233,6 +250,7 @@ export const DEFAULT_AD_SETTINGS: AdTrackerSettings = {
   googleConversionLabel: '',
   googleWhatsappLabel: '',
   bookingNotifyEmail: 'contact@attentiveid.com',
+  trackedPages: [],
 }
 
 export const AD_SECRETS = ['metaToken', 'capiToken'] as const
@@ -274,6 +292,18 @@ export function changeAdSettings(current: AdTrackerSettings, change: unknown): {
   apply('bookingNotifyEmail', string((value) => value === '' || (value.length <= 500 && value.split(',').every((item) => EMAIL.test(item.trim())))))
   apply('googleConversionLabel', string((value) => value === '' || GOOGLE_CONVERSION_LABEL.test(value)))
   apply('googleWhatsappLabel', string((value) => value === '' || GOOGLE_CONVERSION_LABEL.test(value)))
+  if ('trackedPages' in input) {
+    const list = Array.isArray(input.trackedPages) ? input.trackedPages : null
+    const read = list?.map((item) => {
+      const page = fields(item)
+      return { key: text(page.key), label: text(page.label), url: text(page.url) }
+    })
+    const keys = read?.map((page) => page.key) ?? []
+    const fine = read && read.length <= MAX_PAGES && keys.length === new Set(keys).size
+      && read.every((page) => PAGE_KEY.test(page.key) && !TRACKED_TESTS.some((item) => item.key === page.key) && page.label.length >= 1 && page.label.length <= 60 && https(page.url))
+    if (fine) settings.trackedPages = read
+    else invalid.push('trackedPages')
+  }
   return { settings, invalid }
 }
 
@@ -289,6 +319,8 @@ export interface AdTrackerHealth {
 export interface AdTrackerView {
   from: string
   to: string
+  /** Every page or test that can report, for the filter. */
+  pages: Array<{ key: string; label: string }>
   report: AdReport
   /** The same length of time just before. */
   previous: AdTotals

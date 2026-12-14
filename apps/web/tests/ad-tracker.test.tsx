@@ -17,6 +17,7 @@ const view = (isOwner: boolean): AdTrackerView => ({
     campaigns: ['Tes Minat'],
     adIds: ['120001'],
   },
+  pages: [{ key: 'acm', label: 'Attentive Career Map' }, { key: 'mhcu', label: 'Cek Awal' }],
   previous: zero,
   targetCost: 25000,
   minSpendTimes: 3,
@@ -55,6 +56,23 @@ describe('ad tracker page', () => {
     const sent = JSON.parse(String(fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')![1]!.body))
     expect(sent.settings.adAccountId).toBe('983000111')
     expect(sent.secrets).toEqual({})
+  })
+
+  it('lets the owner add another page, and filters the report by page', async () => {
+    const fetchMock = serve(true)
+    render(<AdTrackerPage />)
+    fireEvent.change(await screen.findByLabelText('Page'), { target: { value: 'mhcu' } })
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes('page=mhcu'))).toBe(true))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Connections' }))
+    expect(await screen.findByText(/B\. Google Ads for booking/)).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: 'Add page' }))
+    fireEvent.change(screen.getByLabelText('Page code'), { target: { value: 'MHCU' } })
+    fireEvent.change(screen.getByLabelText('Page name'), { target: { value: 'Cek Awal' } })
+    fireEvent.change(screen.getByLabelText('Page address'), { target: { value: 'https://attentiveid.com/mhcu' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(true))
+    const sent = JSON.parse(String(fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')![1]!.body))
+    expect(sent.settings.trackedPages).toEqual([{ key: 'mhcu', label: 'Cek Awal', url: 'https://attentiveid.com/mhcu' }])
   })
 
   it('keeps a spreadsheet from reading a label as a formula', () => {

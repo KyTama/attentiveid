@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { AD_URL_PARAMETERS, type AdSecret, type AdTrackerSettings } from '@attentiveid/shared'
+import { AD_URL_PARAMETERS, PAGE_KEY, type AdPage, type AdSecret, type AdTrackerSettings } from '@attentiveid/shared'
 import { useTx } from '@/features/i18n/use-tx'
 import { ask, card, field, label, quiet, strong } from './parts'
 
@@ -16,14 +16,14 @@ type TextKey = 'careerMapUrl' | 'scriptUrl' | 'adAccountId' | 'businessId' | 'ap
 /** Where each value comes from, in the order to fill them. */
 function Guide() {
   const { tx } = useTx()
-  const steps: Array<[string, string]> = [
+  const meta: Array<[string, string]> = [
     [
       tx('Kunci pelacakan', 'Tracking key'),
-      tx('Di kotak Career Map, tekan "Buat kunci" dan salin kuncinya saat itu juga (hanya tampil sekali). Berikan kepada pengelola Google Script Career Map lewat jalur pribadi, bukan grup ramai. Mereka menaruhnya di Project Settings > Script properties dengan nama ATTENTIVE_TRACKING_KEY.', 'In the Career Map box, press "Create key" and copy it right away (it is shown once). Give it to whoever manages the Career Map Google Script through a private channel. They put it in Project Settings > Script properties under the name ATTENTIVE_TRACKING_KEY.'),
+      tx('Di kotak Career Map, tekan "Buat kunci" dan salin kuncinya saat itu juga (hanya tampil sekali). Berikan kepada pengelola server halaman yang dilacak (untuk Career Map: Google Script-nya) lewat jalur pribadi, bukan grup ramai. Satu kunci dipakai semua halaman. Career Map menaruhnya di Project Settings > Script properties dengan nama ATTENTIVE_TRACKING_KEY.', 'In the Career Map box, press "Create key" and copy it right away (it is shown once). Give it to whoever runs the server of each tracked page (for Career Map: its Google Script) through a private channel. One key serves every page. Career Map keeps it in Project Settings > Script properties as ATTENTIVE_TRACKING_KEY.'),
     ],
     [
-      tx('Alamat halaman tes', 'Test page address'),
-      tx('Sudah terisi https://careermap.attentiveid.com/. Alamat Google Script hanya catatan: tempel alamat web app (berakhir /exec) kalau mau menyimpannya di sini.', 'Already filled with https://careermap.attentiveid.com/. The Google Script address is only a note: paste the web app address (ending in /exec) if you want it kept here.'),
+      tx('Halaman lain', 'Other pages'),
+      tx('Di kotak "Halaman yang dilacak", tekan "Tambah halaman": isi kode pendek (huruf kecil, angka, tanda minus; mis. mhcu), nama, dan alamat https-nya, lalu Simpan. Server halaman itu mengirim kunci di header x-tracking-key dan kode tadi sebagai "test" ke /api/hooks/test-event (visit atau start) dan /api/hooks/test-completion (tes selesai). Setelah itu halaman muncul di pilihan "Halaman" pada tab Ringkasan, Iklan, dan Funnel. Halaman di situs ini sendiri (mis. booking) dihitung lewat tag Google di bawah, bukan lewat kunci.', 'In the "Tracked pages" box press "Add page": enter a short code (lower-case letters, digits, minus; e.g. mhcu), a name and its https address, then Save. That page\'s server sends the key in the x-tracking-key header and the code as "test" to /api/hooks/test-event (visit or start) and /api/hooks/test-completion (finished test). The page then appears in the "Page" filter of the Overview, Ads and Funnel tabs. Pages on this site itself (e.g. booking) are counted through the Google tag below, not through the key.'),
     ],
     [
       tx('ID akun iklan', 'Ad account ID'),
@@ -58,14 +58,46 @@ function Guide() {
       tx('Boleh dikosongkan. Isiannya hanya disimpan; belum ada e-mail, Pixel, atau Conversions API yang dikirim.', 'May stay empty. Entries are only saved; no e-mail, Pixel or Conversions API is sent yet.'),
     ],
   ]
+  const google: Array<[string, string]> = [
+    [
+      tx('Buat dua konversi di Google Ads', 'Make two conversions in Google Ads'),
+      tx('ads.google.com > Goals > Conversions > Create conversion action > Website > "Install an event snippet". Buat "Booking sent" dan "WhatsApp click" (kategori Submit lead form, hitung "One"). Satu akun Google Ads cukup untuk semua halaman.', 'ads.google.com > Goals > Conversions > Create conversion action > Website > "Install an event snippet". Make "Booking sent" and "WhatsApp click" (category Submit lead form, count "One"). One Google Ads account serves every page.'),
+    ],
+    [
+      tx('Salin ID tag dan label', 'Copy the tag ID and labels'),
+      tx('Di ringkasan akhir tekan "See event snippet" pada tiap konversi. Barisnya berbentuk \'send_to\': \'AW-123456789/AbC-D_efGh12\'. Bagian AW-… adalah ID tag (sama untuk keduanya); bagian setelah garis miring adalah label konversi. Salin keduanya dengan teliti.', 'On the final summary press "See event snippet" on each conversion. The line looks like \'send_to\': \'AW-123456789/AbC-D_efGh12\'. The AW-… part is the tag ID (the same for both); the part after the slash is the conversion label. Copy both carefully.'),
+    ],
+    [
+      tx('Isi dan simpan', 'Enter and save'),
+      tx('Di kotak Google Ads: ID tag, "Label konversi" (Booking sent), dan "Label konversi klik WhatsApp" (WhatsApp click), lalu Simpan. Selama ID tag kosong, tidak ada tag Google yang dimuat dan tidak ada yang dikirim.', 'In the Google Ads box: tag ID, "Conversion label" (Booking sent) and "WhatsApp-click conversion label" (WhatsApp click), then Save. While the tag ID is empty no Google tag is loaded and nothing is sent.'),
+    ],
+    [
+      tx('Apa yang dihitung', 'What is counted'),
+      tx('1) Orang masuk: tag Google dimuat saat halaman booking dibuka. 2) Langkah 1 sampai 6: satu kejadian booking_step per langkah per kunjungan. 3) Booking terkirim: konversi "Booking sent" di halaman /booking/thank-you, sekali per kode booking. 4) Tombol konfirmasi: klik tombol WhatsApp di halaman itu mengirim konversi "WhatsApp click". Yang dikirim hanya nomor langkah dan kode booking, tidak pernah nama, telepon, e-mail, atau isi formulir.', '1) People coming in: the Google tag loads when the booking page opens. 2) Steps 1 to 6: one booking_step event per step per visit. 3) Booking sent: the "Booking sent" conversion on /booking/thank-you, once per booking code. 4) Confirmation button: a click on the WhatsApp button there sends the "WhatsApp click" conversion. Only step numbers and the booking code are sent, never a name, phone, e-mail or form answer.'),
+    ],
+    [
+      tx('Uji sampai terkonfirmasi', 'Test until confirmed'),
+      tx('a) Buka attentiveid.com/booking, tekan F12 > Console, ketik dataLayer: harus ada "config AW-…" dan "booking_step". b) Isi satu booking uji dengan nama "TEST … abaikan", nomor 081200000000, e-mail test@example.com; lalu hapus barisnya di Reservasi & Booking. Di halaman terima kasih harus muncul "conversion" di dataLayer, dan tombol WhatsApp menambah "booking_whatsapp_click". c) Di Google Ads > Goals > Conversions, status berubah dari "Tag inactive" menjadi "Recording conversions" atau "No recent conversions" dalam beberapa jam sampai 24 jam. Konversi dari iklan sungguhan hanya dihitung bila pengunjung datang dari klik iklan Google. d) Tambahkan domain attentiveid.com ke sumber data di Google Ads (Conversions > Settings).', 'a) Open attentiveid.com/booking, press F12 > Console and type dataLayer: it must list "config AW-…" and "booking_step". b) Send one test booking named "TEST … abaikan", phone 081200000000, e-mail test@example.com; then delete its row under Reservations & Booking. The thank-you page must add "conversion" to dataLayer, and the WhatsApp button adds "booking_whatsapp_click". c) In Google Ads > Goals > Conversions the status changes from "Tag inactive" to "Recording conversions" or "No recent conversions" within hours up to 24 hours. Conversions from real ads only count when the visitor came from a Google ad click. d) Add the domain attentiveid.com to the data source in Google Ads (Conversions > Settings).'),
+    ],
+    [
+      tx('Situs booking lain', 'The other booking site'),
+      tx('booking.attentiveid.com adalah aplikasi Zite terpisah dengan kodenya sendiri (src/googleAds.ts). Ia memakai ID tag dan label yang sama, tetapi nilainya ditulis di kode Zite, bukan di halaman ini. Kalau label berubah, ubah di kedua tempat.', 'booking.attentiveid.com is a separate Zite app with its own code (src/googleAds.ts). It uses the same tag ID and labels, but those values are written in the Zite code, not on this page. If a label changes, change it in both places.'),
+    ],
+  ]
+  const list = (steps: Array<[string, string]>) => (
+    <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-slate-700">
+      {steps.map(([name, text]) => (
+        <li className="break-words" key={name}><span className="font-semibold text-slate-900">{name}.</span> {text}</li>
+      ))}
+    </ol>
+  )
   return (
     <details className={card} open>
       <summary className="cursor-pointer text-sm font-bold text-slate-900">{tx('Panduan mengisi halaman ini', 'How to fill this page')}</summary>
-      <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-slate-700">
-        {steps.map(([name, text]) => (
-          <li className="break-words" key={name}><span className="font-semibold text-slate-900">{name}.</span> {text}</li>
-        ))}
-      </ol>
+      <h3 className="mt-3 text-sm font-bold text-slate-900">{tx('A. Iklan Meta dan halaman tes', 'A. Meta ads and test pages')}</h3>
+      {list(meta)}
+      <h3 className="mt-5 text-sm font-bold text-slate-900">{tx('B. Google Ads untuk booking (langkah dan konfirmasi)', 'B. Google Ads for booking (steps and confirmation)')}</h3>
+      {list(google)}
     </details>
   )
 }
@@ -80,10 +112,12 @@ export function Connections({ onChanged }: { onChanged: () => void }) {
   const [newKey, setNewKey] = useState('')
   const [replacing, setReplacing] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [pages, setPages] = useState<AdPage[]>([])
 
   const take = (answer: Loaded) => {
     setLoaded(answer)
-    setForm(Object.fromEntries(Object.entries(answer.settings).map(([key, value]) => [key, String(value)])))
+    setForm(Object.fromEntries(Object.entries(answer.settings).filter(([key]) => key !== 'trackedPages').map(([key, value]) => [key, String(value)])))
+    setPages(answer.settings.trackedPages ?? [])
   }
 
   useEffect(() => {
@@ -109,7 +143,7 @@ export function Connections({ onChanged }: { onChanged: () => void }) {
     event.preventDefault()
     void run(async () => {
       const typed = Object.fromEntries(Object.entries(secrets).filter(([, value]) => value.trim()))
-      take(await put({ settings: form, secrets: typed }))
+      take(await put({ settings: { ...form, trackedPages: pages }, secrets: typed }))
       setSecrets({ metaToken: '', capiToken: '' })
       return tx('Tersimpan.', 'Saved.')
     })
@@ -185,6 +219,21 @@ export function Connections({ onChanged }: { onChanged: () => void }) {
               <button className={`${quiet} mt-2`} disabled={busy} onClick={() => (loaded.keySet ? setReplacing(true) : void makeKey())} type="button">{loaded.keySet ? tx('Ganti kunci', 'Replace key') : tx('Buat kunci', 'Create key')}</button>
             )}
           </div>
+        </fieldset>
+        <fieldset className={`${card} space-y-3 md:col-span-2`}>
+          <legend className="sr-only">{tx('Halaman yang dilacak', 'Tracked pages')}</legend>
+          <h2 className="text-sm font-bold text-slate-900">{tx('Halaman yang dilacak', 'Tracked pages')}</h2>
+          <p className="text-xs text-slate-600">{tx('Career Map sudah ada. Tambahkan halaman atau tes lain yang dikirimi iklan; servernya melapor memakai kunci pelacakan yang sama dan kode halaman di bawah.', 'Career Map is built in. Add other pages or tests that ads send people to; their server reports with the same tracking key and the page code below.')}</p>
+          {pages.map((page, index) => (
+            <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,2fr)_auto]" key={index}>
+              <input aria-label={tx('Kode halaman', 'Page code')} className={field} onChange={(event) => setPages((current) => current.map((item, at) => (at === index ? { ...item, key: event.target.value.toLowerCase() } : item)))} placeholder="mhcu" value={page.key} />
+              <input aria-label={tx('Nama halaman', 'Page name')} className={field} onChange={(event) => setPages((current) => current.map((item, at) => (at === index ? { ...item, label: event.target.value } : item)))} placeholder="Cek Awal (MHCU)" value={page.label} />
+              <input aria-label={tx('Alamat halaman', 'Page address')} className={field} onChange={(event) => setPages((current) => current.map((item, at) => (at === index ? { ...item, url: event.target.value } : item)))} placeholder="https://attentiveid.com/mhcu" value={page.url} />
+              <button className={quiet} onClick={() => setPages((current) => current.filter((_, at) => at !== index))} type="button">{tx('Hapus', 'Remove')}</button>
+              {page.key && !PAGE_KEY.test(page.key) && <p className="text-xs text-rose-700 sm:col-span-4" role="alert">{tx('Kode: huruf kecil, angka, tanda minus; 2 sampai 30 karakter.', 'Code: lower-case letters, digits, minus; 2 to 30 characters.')}</p>}
+            </div>
+          ))}
+          <button className={quiet} disabled={pages.length >= 20} onClick={() => setPages((current) => [...current, { key: '', label: '', url: '' }])} type="button">{tx('Tambah halaman', 'Add page')}</button>
         </fieldset>
         <fieldset className={`${card} space-y-3`}>
           <legend className="sr-only">Meta</legend>
