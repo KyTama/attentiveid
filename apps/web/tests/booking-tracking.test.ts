@@ -26,6 +26,28 @@ describe('booking funnel tracking', () => {
     expect(events[0][2]).toMatchObject({ step_number: 2 })
   })
 
+  it('sends the step conversion for steps 2 to 6, once each, in the account the labels belong to', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ json: async () => ({ id: 'AW-18617562831', label: '', whatsappLabel: '' }) })))
+    const { trackBookingStep, loadGoogleTag } = await load()
+    await loadGoogleTag()
+    const spy = vi.spyOn(window, 'gtag')
+    for (const step of [1, 2, 3, 4, 5, 6, 2]) trackBookingStep(step)
+    await new Promise((r) => setTimeout(r, 0))
+    const sent = spy.mock.calls.filter((c) => c[1] === 'conversion').map((c) => (c[2] as { send_to: string }).send_to)
+    expect(sent).toEqual(
+      ['9KnfCMDOtMwdEM_txa1F', 'QMx5CMPOtMwdEM_txa1F', 'uKrRCMbOtMwdEM_txa1F', 'Qy2XCMnOtMwdEM_txa1F', 'qioyCMzOtMwdEM_txa1F'].map((l) => `AW-18617562831/${l}`),
+    )
+  })
+
+  it('sends no step conversion for another Google Ads account', async () => {
+    const { trackBookingStep, loadGoogleTag } = await load()
+    await loadGoogleTag()
+    const spy = vi.spyOn(window, 'gtag')
+    trackBookingStep(3)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(spy.mock.calls.filter((c) => c[1] === 'conversion')).toHaveLength(0)
+  })
+
   it('reports the WhatsApp click with its own conversion label', async () => {
     const { trackWhatsAppClick, loadGoogleTag } = await load()
     await loadGoogleTag()
