@@ -3,8 +3,6 @@ import { useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useSiteSettings } from '@/features/site-settings/use-site-settings'
 
-const DEFAULT_ICON_HREF = '/images/favicon.webp'
-
 /**
  * Applies the browser tab settings from the portal: the tab title on the home page (other pages keep
  * their own titles) and the tab icon everywhere on the public site.
@@ -21,13 +19,19 @@ export function BrowserTabManager() {
   }, [pathname, title])
 
   useEffect(() => {
-    const link = document.querySelector<HTMLLinkElement>('link[rel~="icon"]')
-    if (!link) return
-    const href = browserTab.faviconUrl || DEFAULT_ICON_HREF
-    if (link.getAttribute('href') !== href) {
-      link.removeAttribute('type')
-      link.setAttribute('href', href)
-    }
+    // Nothing set in the portal: keep the icons in index.html (the ones Google reads). Only an icon uploaded in the portal replaces them.
+    const custom = browserTab.faviconUrl
+    if (!custom) return
+    const links = document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]')
+    links.forEach((link, index) => {
+      if (index === 0) {
+        link.removeAttribute('type')
+        link.removeAttribute('sizes')
+        link.setAttribute('href', custom)
+      } else {
+        link.remove()
+      }
+    })
   }, [browserTab.faviconUrl])
 
   return null
