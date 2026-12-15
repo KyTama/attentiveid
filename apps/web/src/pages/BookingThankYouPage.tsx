@@ -5,6 +5,7 @@ import { BOOKING_TEXT, type BookingLang } from '@/features/booking/booking-i18n'
 import { BookingSent } from '@/features/booking/components/BookingForm'
 import { BrandPanel } from '@/features/booking/components/BrandPanel'
 import { readBooking } from '@/features/booking/done'
+import { reportBookingFunnelStep } from '@/features/tracking/booking-funnel'
 import { reportBookingToGoogle } from '@/features/tracking/google-tag'
 
 /**
@@ -23,7 +24,10 @@ export function BookingThankYouPage() {
   }, [done, lang])
 
   useEffect(() => {
-    if (done) void reportBookingToGoogle(done.bookingCode)
+    if (done) {
+      reportBookingFunnelStep(7)
+      void reportBookingToGoogle(done.bookingCode)
+    }
   }, [done])
 
   if (!done) return <Navigate replace to="/booking" />

@@ -19,6 +19,8 @@ import { createPrayersRoutes } from './routes/prayers.routes';
 import { createFeedbackRoutes } from './routes/feedback.routes';
 import { createUpdateLogRoutes } from './routes/update-log.routes';
 import { createTestTrackingRoutes } from './routes/test-tracking.routes';
+import { createBookingFunnelRoutes } from './routes/booking-funnel.routes';
+import { createBookingFunnelRepository, type BookingFunnelRepository } from './repositories/booking-funnel.repository';
 import { createBookingNotifier } from './services/booking-notice';
 import { changeAdSettings, DEFAULT_AD_SETTINGS } from '@attentiveid/shared';
 import { createTestTrackingRepository, type TestTrackingRepository } from './repositories/test-tracking.repository';
@@ -79,6 +81,7 @@ export type AppDependencies = PublicContentDependencies & Partial<AuthDependenci
     updateLogRepository?: UpdateLogRepository;
     updateLogFiles?: UpdateLogFilesRepository;
     testTrackingRepository?: TestTrackingRepository;
+    bookingFunnelRepository?: BookingFunnelRepository;
     feedbackSheet?: FeedbackSheet;
     emailContactsRepository?: EmailContactsRepository;
     emailCampaignsRepository?: EmailCampaignsRepository;
@@ -284,6 +287,11 @@ export const createApp = (dependencies: AppDependencies) => {
                 tokenService: dependencies.tokenService,
                 userRepository: dependencies.userRepository,
                 repository: dependencies.testTrackingRepository || createTestTrackingRepository(dependencies.db)
+            }))
+            .use(createBookingFunnelRoutes({
+                tokenService: dependencies.tokenService,
+                userRepository: dependencies.userRepository,
+                repository: dependencies.bookingFunnelRepository || createBookingFunnelRepository(dependencies.db)
             }))
             .use(createUpdateLogRoutes({
                 tokenService: dependencies.tokenService,

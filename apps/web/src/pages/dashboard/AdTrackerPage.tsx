@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { jakartaDay, type AdTrackerView } from '@attentiveid/shared'
+import { BookingFunnel } from '@/features/ad-tracker/BookingFunnel'
 import { Connections } from '@/features/ad-tracker/Connections'
 import { ask, card, field, label, quiet, rupiah } from '@/features/ad-tracker/parts'
 import { AdsTable, Funnel, Health, Overview } from '@/features/ad-tracker/views'
 import { useTx } from '@/features/i18n/use-tx'
 
-const TABS = [['overview', 'Ringkasan', 'Overview'], ['ads', 'Iklan', 'Ads'], ['funnel', 'Funnel', 'Funnel'], ['health', 'Kesehatan data', 'Data health'], ['connections', 'Koneksi', 'Connections']] as const
+const TABS = [['overview', 'Ringkasan', 'Overview'], ['ads', 'Iklan', 'Ads'], ['funnel', 'Funnel', 'Funnel'], ['booking', 'Langkah booking', 'Booking steps'], ['health', 'Kesehatan data', 'Data health'], ['connections', 'Koneksi', 'Connections']] as const
 type Tab = (typeof TABS)[number][0]
 
 const daysAgo = (days: number) => jakartaDay(new Date(Date.now() - days * 86_400_000))
@@ -129,6 +130,7 @@ export function AdTrackerPage() {
           <Health view={view} />
         </>
       )}
+      {tab === 'booking' && <BookingFunnel />}
       {view?.isOwner && tab === 'connections' && <Connections onChanged={reload} />}
     </div>
   )

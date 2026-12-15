@@ -152,6 +152,7 @@ export const CUSTOM_ROUTE_RULES: Record<string, Rule> = {
     'PUT /api/admin/prayers/:id/hidden': any('prayers:U'),
     'DELETE /api/admin/prayers/:id': any('prayers:D'),
     'GET /api/admin/ad-tracker': any('ad-tracker:R'),
+    'GET /api/admin/ad-tracker/booking': any('ad-tracker:R'),
     'POST /api/admin/ad-tracker/sync': any('ad-tracker:U'),
     'GET /api/admin/traffic': any('traffic:R'),
 
