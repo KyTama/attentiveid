@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { MessageCircle, Quote } from 'lucide-react'
+import { CalendarCheck, MessageCircle, Quote } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import type { PsychologistProfile } from '@/features/psychologists'
@@ -82,8 +82,8 @@ export function PsychologistProfileDetails({ psychologist }: PsychologistProfile
             <h2 className="max-w-xl text-balance text-3xl font-bold tracking-tight sm:text-4xl">{t('routes.profile.bookingTitle')}</h2>
             <p className="mt-4 max-w-xl text-base sm:text-lg leading-relaxed font-[450] text-white">{t('routes.profile.bookingDescription', { name: psychologist.nickname })}</p>
             <div className="mt-7 flex flex-wrap gap-4">
-              <motion.a className="inline-flex min-h-12 items-center justify-center gap-3 rounded-md bg-primary px-7 py-4 font-semibold text-secondary outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-secondary" href={psychologist.bookingUrl} rel="noopener noreferrer" target="_blank" transition={INTERACTIVE_SPRING} whileHover={{ y: -3 }} whileTap={{ scale: 0.98 }}>
-                <MessageCircle aria-hidden="true" size={19} />{t('routes.profile.bookingAction')}
+              <motion.a className="inline-flex min-h-12 items-center justify-center gap-3 rounded-md bg-primary px-7 py-4 font-semibold text-secondary outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-secondary" href={`https://attentiveid.com/booking?psychologist=${encodeURIComponent(psychologist.slug)}`} rel="noopener noreferrer" target="_blank" transition={INTERACTIVE_SPRING} whileHover={{ y: -3 }} whileTap={{ scale: 0.98 }}>
+                <CalendarCheck aria-hidden="true" size={19} />{t('routes.profile.bookingAction')}
               </motion.a>
               <motion.a
                 href="https://attentiveid.com/booking"
