@@ -39,11 +39,15 @@ describe('public routes', () => {
     expect(planLinks[0]).toHaveAttribute('href', 'https://attentiveid.com/booking')
     expect(planLinks[0]).toHaveAttribute('target', '_blank')
     expect(screen.getByRole('link', { name: /get to know syazka/i })).toHaveAttribute('href', '#profile-story')
-    expect(screen.getByRole('link', { name: /continue on whatsapp/i })).toHaveAttribute(
+    // From a psychologist page the booking form opens with that psychologist chosen.
+    const continueLink = screen.getByRole('link', { name: /continue to booking/i })
+    expect(continueLink).toHaveAttribute('href', 'https://attentiveid.com/booking?psychologist=syazka')
+    expect(continueLink).toHaveAttribute('target', '_blank')
+    expect(screen.getByRole('link', { name: /book a session with syazka/i })).toHaveAttribute(
       'href',
-      expect.stringContaining('https://wa.me/'),
+      'https://attentiveid.com/booking?psychologist=syazka',
     )
-    expect(screen.getByRole('link', { name: /continue on whatsapp/i })).toHaveAttribute('target', '_blank')
+    expect(document.querySelector('a[href^="https://wa.me/"][href*="Psikolog"]')).toBeNull()
     expect(screen.getByText(/20190974-2021-02-1552/i)).toBeInTheDocument()
     expect(await screen.findByRole('link', { name: /view gita's profile/i })).toHaveAttribute(
       'href',
@@ -89,9 +93,9 @@ describe('public routes', () => {
     )
 
     expect(screen.queryByText(/practice license/i)).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /continue on whatsapp/i })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /continue to booking/i })).toHaveAttribute(
       'href',
-      psychologist.bookingUrl,
+      'https://attentiveid.com/booking?psychologist=placeholder',
     )
   })
 
