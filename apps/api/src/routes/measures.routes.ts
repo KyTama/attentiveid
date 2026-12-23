@@ -128,6 +128,9 @@ export const createMeasuresRoutes = (dependencies: MeasuresRoutesDependencies) =
       await repository.saveFile(slug, safeFileName(file.name || 'alat-ukur.pdf'), bytes)
       return { status: 'success' }
     }, { requireRole: 'admin', body: t.Object({ file: t.File() }), detail: { tags: ['Measures'], summary: 'Upload the PDF' } })
+    .delete('/api/admin/measures/:slug/document', async ({ params: { slug }, set }: any) =>
+      findMeasure(slug) && (await repository.removeFile(slug)) ? { status: 'success' } : fail(set, 404, 'Berkas tidak ditemukan.'),
+    { requireRole: 'admin', detail: { tags: ['Measures'], summary: 'Remove the PDF and close the request page' } })
     .put('/api/admin/measures/requests/:id', async ({ params: { id }, body, set, currentUser }: any) => {
       const action = body?.action
       if (action !== 'approve' && action !== 'reject') return fail(set, 400, 'Tindakan tidak dikenal.')

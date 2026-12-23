@@ -140,6 +140,7 @@ export const CUSTOM_ROUTE_RULES: Record<string, Rule> = {
     'POST /api/admin/measures/:slug/document': any('measures:U'),
     'PUT /api/admin/measures/requests/:id': any('measures:U'),
     'DELETE /api/admin/measures/requests/:id': any('measures:D'),
+    'DELETE /api/admin/measures/:slug/document': any('measures:D'),
     'GET /api/admin/laboratory': any('laboratory:R'),
     'POST /api/admin/laboratory/projects': any('laboratory:C'),
     'PUT /api/admin/laboratory/projects/:id': any('laboratory:U'),
