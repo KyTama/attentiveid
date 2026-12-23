@@ -1380,3 +1380,37 @@ export const emailSuppressions = pgTable('email_suppressions', {
     reason: text('reason').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull()
 });
+
+/** The private PDF of each scale in MEASURES. Never served as it is to visitors: every download is watermarked first. */
+export const measureFiles = pgTable('measure_files', {
+    measure: text('measure').primaryKey(),
+    fileName: text('file_name').notNull(),
+    data: bytea('data').notNull(),
+    byteSize: integer('byte_size').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull()
+});
+
+export const measureRequests = pgTable('measure_requests', {
+    id: uuid('id').defaultRandom().primaryKey(),
+    measure: text('measure').notNull(),
+    /** Short public reference, also printed in the watermark. */
+    code: text('code').notNull(),
+    name: text('name').notNull(),
+    email: text('email').notNull(),
+    institution: text('institution').notNull(),
+    purpose: text('purpose').notNull(),
+    lang: text('lang').default('id').notNull(),
+    status: text('status').default('pending').notNull(),
+    /** SHA-256 of the link's token. The token itself only exists in the e-mail. */
+    tokenHash: text('token_hash'),
+    linkExpiresAt: timestamp('link_expires_at', { withTimezone: true, mode: 'string' }),
+    downloadedAt: timestamp('downloaded_at', { withTimezone: true, mode: 'string' }),
+    decidedAt: timestamp('decided_at', { withTimezone: true, mode: 'string' }),
+    decidedBy: text('decided_by'),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull()
+}, (table) => [
+    uniqueIndex('measure_requests_code_unique').on(table.code),
+    uniqueIndex('measure_requests_token_unique').on(table.tokenHash),
+    index('measure_requests_created_idx').on(table.createdAt),
+    check('measure_requests_status_valid', sql`${table.status} in ('pending', 'approved', 'rejected')`)
+]);

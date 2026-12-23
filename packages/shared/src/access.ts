@@ -97,6 +97,7 @@ export const ACCESS_TREE: AccessNode[] = [
     id: 'g-research', labelKey: nav('groupResearch'), label: 'Riset & Publikasi', children: [
       { id: 'articles', labelKey: nav('navArticles'), label: 'Articles Management', path: '/dashboard/articles', actions: 'CRUD', admin: 'CRUD', psychologist: 'cru' },
       { id: 'sci-brief', labelKey: nav('navSciBrief'), label: 'Sci-Brief', path: '/dashboard/sci-brief', actions: 'CRUD', admin: 'CRUD', psychologist: '' },
+      { id: 'measures', labelKey: nav('navMeasures'), label: 'Permintaan Alat Ukur', path: '/dashboard/measures', actions: 'RUD', admin: 'RUD', psychologist: '', note: { id: 'Ubah termasuk menyetujui dan mengunggah berkas.', en: 'Update includes approving and uploading the file.' } },
       { id: 'laboratory', labelKey: nav('navLab'), label: 'Laboratorium', path: '/dashboard/laboratory', actions: 'CRUD', admin: 'CRUD', psychologist: '' },
     ],
   },

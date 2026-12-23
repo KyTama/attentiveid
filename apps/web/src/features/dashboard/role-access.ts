@@ -51,6 +51,7 @@ export const PAGE_ACCESS: AccessRow[] = [
   { id: 'profile', area: 'Tim', label: 'Profil Saya', route: '/dashboard/profile', superadmin: 'all', admin: 'all', psychologist: 'own', note: 'Psikolog hanya mengubah profilnya sendiri.' },
   { id: 'articles', area: 'Riset', label: 'Articles Management', route: '/dashboard/articles', superadmin: 'all', admin: 'all', psychologist: 'own', note: 'Psikolog mengelola artikelnya sendiri.' },
   { id: 'sci-brief', area: 'Riset', label: 'Sci-Brief', route: '/dashboard/sci-brief', superadmin: 'all', admin: 'all', psychologist: 'none' },
+  { id: 'measures', area: 'Riset', label: 'Permintaan Alat Ukur', route: '/dashboard/measures', superadmin: 'all', admin: 'all', psychologist: 'none' },
   { id: 'bookings', area: 'Operasional', label: 'Reservasi & Booking', route: '/dashboard/bookings', superadmin: 'all', admin: 'all', psychologist: 'none' },
   { id: 'prayers', area: 'Operasional', label: 'Doa Pengunjung', route: '/dashboard/prayers', superadmin: 'all', admin: 'all', psychologist: 'none' },
   { id: 'test-tracking', area: 'Operasional', label: 'Pelacak Iklan', route: '/dashboard/test-tracking', superadmin: 'all', admin: 'all', psychologist: 'none', note: 'Tab Koneksi (token, kunci, aturan) hanya untuk akun pemilik.' },

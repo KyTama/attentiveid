@@ -281,6 +281,12 @@ export function DashboardLayout() {
           show: isAdmin,
         },
         {
+          to: '/dashboard/measures',
+          label: t('dashboard.navMeasures', 'Permintaan Alat Ukur'),
+          icon: <FileText className="size-4 shrink-0 stroke-[1.75]" aria-hidden="true" />,
+          show: isAdmin,
+        },
+        {
           to: '/dashboard/laboratory',
           label: t('dashboard.navLab', 'Laboratorium'),
           icon: <FlaskConical className="size-4 shrink-0 stroke-[1.75]" aria-hidden="true" />,
