@@ -49,3 +49,21 @@
 - **DB/Spreadsheet reliability**: hardened hidden honeypot (`readOnly` + `autoComplete="new-password"`), removed 15s `SAME_CLICK_MS` silent reuse & `409` phone block, fixed `syncPending` lost-wakeup race (`rerunRequested` loop), and added 60s `.unref()` background sheet retry timer in `apps/api/src/index.ts`.
 - **Gender list & Step 3 copy**: cleaned to exact 4 options (`Tidak ingin menjawab`, `Perempuan`, `Laki-laki`, `Lainnya` / `Prefer not to say`, `Female`, `Male`, `Other`) and removed `"Apa kata riset?"` inside `"Mengapa tidak gratis seterusnya?"`.
 - **Gatekeeper**: `VERDICT: APPROVED` (`packages/shared` 300/300, `apps/api` 49/49, `apps/web` 74/74 files / 411/411 tests, `lint` 0 errors, `build` API+Web & `verify-runtime-config.sh` passed).
+
+
+---
+
+# Task: Lightweight Video Upload for Hero Highlight Editing (`feat/highlight-video-upload`)
+
+## Action Items
+- [x] **Phase 0 & 1 — Sync `master` to `origin/master` (`7c7b601`), create branch `feat/highlight-video-upload`, lock contracts & orchestrator state**
+- [x] **Phase 2 · Slice 1 — Shared video limits/helpers (`packages/shared`) + binary MP4/WebM header validation, HTTP Range media streaming, RBAC & `POST /api/admin/landing/upload-highlight-media` (`apps/api`)**
+- [x] **Phase 3 · Slice 2 — Highlight visual `<video>` renderer (`HeroSlideVisual.tsx`, `hero-slides.ts`, `service.ts`) with Zero CLS, above-the-fold eager metadata preload & reduced-motion guard (`apps/web`)**
+- [x] **Phase 3 · Slice 3 — Highlight CMS video uploader & preview (`LandingCmsPage.tsx`, `HeroSlideElementsEditor.tsx`) with 16 MB / 30s pre-flight checks, >10 MB mobile 4G soft tip & Vitest regression suite (`apps/web`)**
+- [x] **Phase 4 — Security & QA Gatekeeper audit (`security-gatekeeper`), knowledge graph sync & learning harvest**
+
+## Review & Verification Summary (`feat/highlight-video-upload`)
+- **Shared Contracts (`packages/shared`)**: 308/308 tests passed (`LANDING_IMAGE_MAX_BYTES = 5 MB`, `HIGHLIGHT_VIDEO_MAX_BYTES = 16 MB`, `HIGHLIGHT_VIDEO_SOFT_WARN_BYTES = 10 MB`, `HIGHLIGHT_VIDEO_MAX_DURATION_SECONDS = 30`, `isVideoMediaReference`, `inferMediaMimeType`, uniform default framing without per-slide `mediaFit`).
+- **Backend API & Media Storage (`apps/api`)**: 69/69 targeted route/storage/RBAC/metadata/transition tests passed + `bun run build:api` passed (`extractVideoMetadata` verifies ISO BMFF MP4 brand allowlist & `moov`/`mvhd`/`tkhd` + EBML `webm` DocType; `POST /api/admin/landing/upload-highlight-media` enforces 5 MB image / 16 MB & 30s video limits under `landing:U` RBAC; `/media/*` & `/api/media/*` stream RFC-9110 `206 Partial Content` with `isFile()` guard; `/api/content/og-image` skips video refs; Bun `maxRequestBodySize` & Nginx `client_max_body_size` raised to 24 MB; `decodeHeroExtraPayload` strips any stray `mediaFit` fields).
+- **Frontend Highlight Renderer, Per-Slide Compatibility & CMS Editor (`apps/web`)**: 78/78 Vitest files (449/449 tests) passed, `eslint` 0 errors, `tsc -b && vite build` passed, plus live Opera desktop (`1280×800`) / mobile (`390×844`) / `.admin-dark` verification across all 5 slides (`HeroSlideVisual` adapts `practice`, `pet-garden`, `big10`, `scientific-brief`, and `wisdom-ella` + sub-element video slots with uniform default `object-cover` video framing and Zero CLS; `HomepageHero` syncs autoplay dwell `7s..30s` to video duration; `LandingCmsPage` & `HeroSlideElementsEditor` enforce 16 MB cap + friendly >10 MB mobile 4G tip without redundant `Mode Bingkai Visual` controls).
+- **Gatekeeper**: `VERDICT: APPROVED` + `./scripts/ci/verify-runtime-config.sh` & `./scripts/ci/verify-workflow-contracts.sh --fixtures-only` passed.

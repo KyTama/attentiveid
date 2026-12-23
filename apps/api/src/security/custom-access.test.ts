@@ -83,6 +83,13 @@ describe('custom accounts on the real routes', () => {
     expect(await statusOf(app, user, 'GET', '/api/admin/prayers')).toBe(403)
     expect(await statusOf(app, user, 'GET', '/api/admin/users')).toBe(403)
   })
+
+  it('requires landing:U for POST /api/admin/landing/upload-highlight-media and denies testimonials:U or team:U', () => {
+    expect(authorizeCustom('POST', '/api/admin/landing/upload-highlight-media', {}, { testimonials: 'RU' })).toBeNull()
+    expect(authorizeCustom('POST', '/api/admin/landing/upload-highlight-media', {}, { team: 'CRU' })).toBeNull()
+    expect(authorizeCustom('POST', '/api/admin/landing/upload-highlight-media', {}, { landing: 'R' })).toBeNull()
+    expect(authorizeCustom('POST', '/api/admin/landing/upload-highlight-media', {}, { landing: 'RU' })).not.toBeNull()
+  })
 })
 
 describe('the guard', () => {

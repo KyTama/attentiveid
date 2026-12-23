@@ -1,6 +1,12 @@
 import { useState } from 'react'
-import type { HeroSlideItem, LandingMedia } from '@attentiveid/shared'
+import { isVideoMediaReference, type HeroSlideItem, type LandingMedia } from '@attentiveid/shared'
 import { HERO_ELEMENTS, type HeroElement } from '@/features/content/hero-elements'
+import {
+  getHighlightVideoSoftWarning,
+  HIGHLIGHT_MEDIA_ACCEPT,
+  toCleanLandingMedia,
+  validateHighlightMediaFile,
+} from '@/features/content/highlight-media-upload'
 import { normalizeMediaReference } from '@/features/content/hero-slides'
 
 type Override = NonNullable<HeroSlideItem['elements']>[number]
@@ -32,17 +38,22 @@ interface Props {
 export function HeroSlideElementsEditor({ slide, onChange, upload }: Props) {
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const overrides = new Map((slide.elements ?? []).map((element) => [element.key, element]))
 
   const send = async (name: string, file: File, apply: (media: LandingMedia) => void) => {
     setError(null)
-    if (!file.type.startsWith('image/')) return setError('Hanya file gambar (WebP, PNG, JPG) yang diperbolehkan.')
-    if (file.size > 5 * 1024 * 1024) return setError('Ukuran gambar maksimal 5 MB.')
+    setNotice(null)
+    const validated = validateHighlightMediaFile(file)
+    if ('error' in validated) return setError(validated.error)
     setBusy(name)
     try {
-      apply(await upload(file, name))
+      apply(toCleanLandingMedia(await upload(file, name)))
+      if (validated.kind === 'video') {
+        setNotice(getHighlightVideoSoftWarning(file.size))
+      }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Gagal mengunggah gambar.')
+      setError(caught instanceof Error ? caught.message : 'Gagal mengunggah media.')
     } finally {
       setBusy(null)
     }
@@ -50,11 +61,27 @@ export function HeroSlideElementsEditor({ slide, onChange, upload }: Props) {
 
   const picture = (name: string, label: string, current: string | undefined, apply: (media: LandingMedia) => void, reset: (() => void) | null) => (
     <div className="flex flex-wrap items-center gap-3">
-      {current && <img alt="" className="h-10 w-14 rounded border border-slate-200 object-cover" src={current} />}
+      {current && (
+        isVideoMediaReference(current) ? (
+          <video
+            aria-hidden="true"
+            className="h-10 w-14 rounded border border-slate-200 object-cover"
+            height={100}
+            loop
+            muted
+            playsInline
+            preload="metadata"
+            src={current}
+            width={140}
+          />
+        ) : (
+          <img alt="" className="h-10 w-14 rounded border border-slate-200 object-cover" height={100} src={current} width={140} />
+        )
+      )}
       <label className="cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 focus-within:ring-2 focus-within:ring-gold-500">
         {busy === name ? 'Mengunggah...' : label}
         <input
-          accept="image/webp,image/png,image/jpeg"
+          accept={HIGHLIGHT_MEDIA_ACCEPT}
           aria-label={label}
           className="sr-only"
           disabled={busy !== null}
@@ -109,11 +136,11 @@ export function HeroSlideElementsEditor({ slide, onChange, upload }: Props) {
   return (
     <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
       <div className="space-y-2">
-        <p className="text-xs font-bold text-slate-800">Foto utama versi English (opsional)</p>
-        <p className="text-[11px] text-slate-500">Foto di atas dipakai situs bahasa Indonesia. Kalau di sini kosong, situs English memakai foto yang sama.</p>
+        <p className="text-xs font-bold text-slate-800">Foto / video utama versi English (opsional)</p>
+        <p className="text-[11px] text-slate-500">Visual di atas dipakai situs bahasa Indonesia. Kalau di sini kosong, situs English memakai foto/video yang sama.</p>
         {picture(
           'photo-en',
-          'Unggah foto English',
+          'Unggah foto / video English',
           normalizeMediaReference(slide.mediaEn?.reference) ?? undefined,
           (media) => onChange((current) => ({ ...current, mediaEn: media })),
           slide.mediaEn ? () => onChange(({ mediaEn: _removed, ...rest }) => rest) : null,
@@ -123,6 +150,12 @@ export function HeroSlideElementsEditor({ slide, onChange, upload }: Props) {
       <div>
         <p className="text-xs font-bold text-slate-800">Semua elemen slide</p>
         <p className="text-[11px] text-slate-500">Hilangkan centang untuk menyembunyikan. Tata letak tidak berubah.</p>
+        {(slide.layout ?? 'practice') === 'big10' && Boolean(slide.media) && (
+          <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900" role="note">
+            Visual utama kustom sedang aktif pada desain Big 10, sehingga kolase kartu laporan bawaan otomatis digantikan oleh foto/video yang diunggah.
+          </p>
+        )}
+        {notice && <p className="mt-2 text-[11px] font-medium text-amber-800" role="status">{notice}</p>}
         {error && <p className="mt-2 text-xs font-semibold text-rose-700" role="alert">{error}</p>}
         <ul className="mt-2 divide-y divide-slate-100">
           {HERO_ELEMENTS[slide.layout ?? 'practice'].map((element) => (

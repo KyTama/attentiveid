@@ -8,6 +8,7 @@ import {
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
+import { HIGHLIGHT_VIDEO_MAX_DURATION_SECONDS } from '@attentiveid/shared'
 import { INTERACTIVE_SPRING } from '@/lib/motion'
 import { useLandingSection } from '@/features/content/landing-content-context'
 import { getHeroStepsGridLayout, resolveHeroSlides, type ResolvedHeroSlide } from '@/features/content/hero-slides'
@@ -370,7 +371,17 @@ function SlideMiddleDetails({ slide, isId }: { slide: ResolvedHeroSlide; isId: b
 }
 
 /** One slide: the copy on the left, the picture on the right. Used by the homepage and by the editor preview. */
-export function HeroSlideBody({ slide, isId, preview }: { slide: ResolvedHeroSlide; isId: boolean; preview?: boolean }) {
+export function HeroSlideBody({
+  slide,
+  isId,
+  preview,
+  onVideoDurationChange,
+}: {
+  slide: ResolvedHeroSlide
+  isId: boolean
+  preview?: boolean
+  onVideoDurationChange?: (durationSeconds: number) => void
+}) {
   // The editor preview must not add a second page heading to the portal.
   const Heading = preview ? 'p' : 'h1'
   return (
@@ -420,7 +431,12 @@ export function HeroSlideBody({ slide, isId, preview }: { slide: ResolvedHeroSli
 
               {/* Right Column: Arch Visual Composition (first on mobile) */}
               <div className="order-first lg:order-last">
-                <HeroSlideVisual slide={slide} isId={isId} isActive />
+                <HeroSlideVisual
+                  slide={slide}
+                  isId={isId}
+                  isActive
+                  onVideoDurationChange={preview ? undefined : onVideoDurationChange}
+                />
               </div>
     </>
   )
@@ -435,6 +451,7 @@ export function HomepageHero() {
   const [activeSlide, setActiveSlide] = useState(0)
   const [isPaused, setIsPaused] = useState(false)
   const [announcement, setAnnouncement] = useState('')
+  const [videoDurationsMs, setVideoDurationsMs] = useState<Record<string, number>>({})
   const pointerStartX = useRef<number | null>(null)
   const elapsedMsRef = useRef(0)
   const progressScale = useMotionValue(0)
@@ -457,6 +474,15 @@ export function HomepageHero() {
 
   const safeActiveIndex = Math.min(activeSlide, slidesToRender.length - 1)
   const currentSlide = slidesToRender[safeActiveIndex]
+
+  const activeVideoMs = currentSlide.isVideo ? videoDurationsMs[currentSlide.imageSrc] : undefined
+  const effectiveAutoplayMs =
+    activeVideoMs !== undefined
+      ? Math.min(
+          HIGHLIGHT_VIDEO_MAX_DURATION_SECONDS * 1000,
+          Math.max(SLIDE_AUTOPLAY_MS, Math.ceil(activeVideoMs)),
+        )
+      : SLIDE_AUTOPLAY_MS
 
   const goToSlide = useCallback(
     (nextIndex: number, announce = true) => {
@@ -500,9 +526,9 @@ export function HomepageHero() {
       const delta = Math.max(0, Math.min(now - lastTick, 250))
       lastTick = now
       elapsedMsRef.current += delta
-      const ratio = Math.min(1, elapsedMsRef.current / SLIDE_AUTOPLAY_MS)
+      const ratio = Math.min(1, elapsedMsRef.current / effectiveAutoplayMs)
       progressScale.set(ratio)
-      if (elapsedMsRef.current >= SLIDE_AUTOPLAY_MS) {
+      if (elapsedMsRef.current >= effectiveAutoplayMs) {
         goToSlide(safeActiveIndex + 1, false)
         return
       }
@@ -511,7 +537,7 @@ export function HomepageHero() {
 
     frameId = window.requestAnimationFrame(step)
     return () => window.cancelAnimationFrame(frameId)
-  }, [safeActiveIndex, isPaused, shouldReduceMotion, slidesToRender.length, goToSlide, progressScale])
+  }, [safeActiveIndex, isPaused, shouldReduceMotion, slidesToRender.length, goToSlide, progressScale, effectiveAutoplayMs])
 
   // Featured Campaigns & Portals
   const customCampaigns = (managed?.section as any)?.campaigns
@@ -681,7 +707,16 @@ export function HomepageHero() {
               transition={{ duration: 0.3, ease: SLIDE_EASE }}
               className="grid h-full grid-cols-1 lg:h-[640px] lg:grid-cols-[45%_55%]"
             >
-              <HeroSlideBody slide={currentSlide} isId={isId} />
+              <HeroSlideBody
+                slide={currentSlide}
+                isId={isId}
+                onVideoDurationChange={(sec) => {
+                  const ms = Math.round(sec * 1000)
+                  setVideoDurationsMs((prev) =>
+                    prev[currentSlide.imageSrc] === ms ? prev : { ...prev, [currentSlide.imageSrc]: ms }
+                  )
+                }}
+              />
             </motion.div>
           </div>
 

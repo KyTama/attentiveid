@@ -297,8 +297,8 @@ const app = createApp({
     .listen({
         hostname: '0.0.0.0',
         port: Number(env.PORT) || 3000,
-        // Bun accepts 128 MB by default. The biggest legitimate request is an image upload (5 MB), so cap it well below that.
-        maxRequestBodySize: 8 * 1024 * 1024,
+        // Bun accepts 128 MB by default. The biggest legitimate request is a highlight video upload (16 MB) or image upload (5 MB), so cap it with headroom above that.
+        maxRequestBodySize: 24 * 1024 * 1024,
     });
 
 console.log(

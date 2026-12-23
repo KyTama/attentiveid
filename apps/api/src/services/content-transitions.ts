@@ -1,6 +1,7 @@
 import { and, eq, max, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import {
+    inferMediaMimeType,
     validateArticleDraftMutation,
     validateLandingContentMutation,
     type ArticleDraftMutation,
@@ -662,7 +663,7 @@ export const createDrizzleContentTransitionDatabase = (
                                     height: mapped.media.height ?? 800,
                                     altId: mapped.media.alt?.id ?? '',
                                     altEn: mapped.media.alt?.en ?? '',
-                                    mimeType: 'image/webp',
+                                    mimeType: inferMediaMimeType(mapped.media.reference),
                                     lifecycle: 'active'
                                 })
                                 .returning({ id: schema.mediaObjects.id });
@@ -702,7 +703,7 @@ export const createDrizzleContentTransitionDatabase = (
                                         height: slide.height ?? 901,
                                         altId: slide.alt?.id ?? '',
                                         altEn: slide.alt?.en ?? '',
-                                        mimeType: 'image/webp',
+                                        mimeType: inferMediaMimeType(slide.reference),
                                         lifecycle: 'active'
                                     })
                                     .returning({ id: schema.mediaObjects.id });
@@ -741,7 +742,7 @@ export const createDrizzleContentTransitionDatabase = (
                                         height: itemInput.media.height ?? 600,
                                         altId: itemInput.media.alt?.id ?? '',
                                         altEn: itemInput.media.alt?.en ?? '',
-                                        mimeType: 'image/webp',
+                                        mimeType: inferMediaMimeType(itemInput.media.reference),
                                         lifecycle: 'active'
                                     })
                                     .returning({ id: schema.mediaObjects.id });

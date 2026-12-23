@@ -419,5 +419,15 @@ describe('content repositories', () => {
         expect(decodedExtra.slideItems).toHaveLength(1);
         expect((decodedExtra.slideItems as Array<Record<string, unknown>>)[0]?.visible).toBe(false);
         expect((decodedExtra.slideItems as Array<Record<string, unknown>>)[0]?.primaryCtaUrl).toBe('');
+
+        const legacyDecoded = decodeHeroExtraPayload(
+            JSON.stringify({
+                slideItems: [{ id: 'hero-slide-1', mediaFit: 'contain', visible: true }],
+            })
+        );
+        expect((legacyDecoded.slideItems as Array<Record<string, unknown>>)[0]).toEqual({
+            id: 'hero-slide-1',
+            visible: true,
+        });
     });
 });

@@ -1,7 +1,7 @@
 import { moveBookingLinks } from '@attentiveid/shared';
 import { Elysia, t } from 'elysia';
 import path from 'node:path';
-import { stripHiddenHeroParts, trimPublicTestimonials } from '@attentiveid/shared';
+import { isVideoMediaReference, stripHiddenHeroParts, trimPublicTestimonials } from '@attentiveid/shared';
 import { getMediaFilePath } from '../services/media-storage';
 import type { LandingContentRead } from '../repositories/landing-content.repository';
 import type {
@@ -93,7 +93,7 @@ export const createPublicContentRoutes = (dependencies: PublicContentDependencie
             const landing = await dependencies.landingRepository.getPublished();
             const heroSection = landing?.content.sections.find((s) => s.key === 'hero');
             const mediaRef = heroSection?.media?.reference;
-            if (mediaRef) {
+            if (mediaRef && !isVideoMediaReference(mediaRef)) {
                 const cleanRef = mediaRef.startsWith('/') ? mediaRef.slice(1) : mediaRef;
                 const diskPath = getMediaFilePath(cleanRef) || path.resolve(process.cwd(), 'apps/web/public', cleanRef);
                 const file = Bun.file(diskPath);

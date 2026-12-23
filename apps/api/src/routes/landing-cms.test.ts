@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'bun:test'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test'
 import fs from 'fs'
 import path from 'path'
 import { Elysia } from 'elysia'
@@ -57,7 +57,74 @@ const makeWebp = (width: number, height: number) => {
   return bytes
 }
 
+const buildMp4Box = (type: string, payload: Uint8Array) => {
+  const out = new Uint8Array(8 + payload.length)
+  const view = new DataView(out.buffer)
+  view.setUint32(0, out.length, false)
+  for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i)
+  out.set(payload, 8)
+  return out
+}
+
+const makeMp4 = (opts: { brand?: string; width?: number; height?: number; durationSeconds?: number; totalBytes?: number } = {}) => {
+  const brand = opts.brand ?? 'isom'
+  const ftypPayload = new Uint8Array(12)
+  for (let i = 0; i < 4; i++) {
+    ftypPayload[i] = brand.charCodeAt(i)
+    ftypPayload[8 + i] = brand.charCodeAt(i)
+  }
+  new DataView(ftypPayload.buffer).setUint32(4, 512, false)
+  const ftyp = buildMp4Box('ftyp', ftypPayload)
+
+  const timescale = 1000
+  const duration = Math.round((opts.durationSeconds ?? 10) * timescale)
+  const mvhdPayload = new Uint8Array(100)
+  new DataView(mvhdPayload.buffer).setUint32(12, timescale, false)
+  new DataView(mvhdPayload.buffer).setUint32(16, duration, false)
+  const mvhd = buildMp4Box('mvhd', mvhdPayload)
+
+  const tkhdPayload = new Uint8Array(84)
+  new DataView(tkhdPayload.buffer).setUint32(76, ((opts.width ?? 1280) << 16) >>> 0, false)
+  new DataView(tkhdPayload.buffer).setUint32(80, ((opts.height ?? 720) << 16) >>> 0, false)
+  const tkhd = buildMp4Box('tkhd', tkhdPayload)
+  const trak = buildMp4Box('trak', tkhd)
+  const moov = buildMp4Box('moov', new Uint8Array([...mvhd, ...trak]))
+
+  const base = new Uint8Array([...ftyp, ...moov])
+  if (!opts.totalBytes || opts.totalBytes <= base.length) return base
+  const padded = new Uint8Array(opts.totalBytes)
+  padded.set(base, 0)
+  return padded
+}
+
+const makeWebm = () => {
+  const bytes = new Uint8Array(32)
+  bytes.set([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x82, 0x84], 0)
+  bytes.set([0x77, 0x65, 0x62, 0x6d], 8) // 'webm'
+  return bytes
+}
+
 describe('landing CMS API routes (/api/admin/landing)', () => {
+  const testMediaDir = '/tmp/test-landing-cms-uploads'
+  let previousMediaDir: string | undefined
+  let didOverrideMediaDir = false
+
+  beforeAll(() => {
+    previousMediaDir = process.env.MEDIA_DIR
+    if (!previousMediaDir) {
+      process.env.MEDIA_DIR = testMediaDir
+      didOverrideMediaDir = true
+      fs.mkdirSync(testMediaDir, { recursive: true })
+    }
+  })
+
+  afterEach(() => {
+    if (didOverrideMediaDir && fs.existsSync(testMediaDir)) {
+      fs.rmSync(testMediaDir, { recursive: true, force: true })
+      fs.mkdirSync(testMediaDir, { recursive: true })
+    }
+  })
+
   const mockDb: any = {
     select: () => ({
       from: () => ({
@@ -557,13 +624,192 @@ describe('landing CMS API routes (/api/admin/landing)', () => {
     expect(conflictJson.message).toContain('konflik')
   })
 
+  it('POST /api/admin/landing/upload-highlight-media accepts valid MP4, WebM, and WebP <= 5 MB', async () => {
+    const { accessToken } = tokenService.issueAccessToken(adminUser)
+
+    // Valid MP4 with moov/mvhd/tkhd metadata
+    const mp4Form = new FormData()
+    mp4Form.append('file', new File([makeMp4({ width: 1080, height: 1920, durationSeconds: 12 })], 'clip.mp4', { type: 'video/mp4' }))
+    mp4Form.append('sectionKey', 'hero')
+    mp4Form.append('slug', 'highlight-test-clip')
+
+    const mp4Res = await app.handle(
+      new Request('http://localhost/api/admin/landing/upload-highlight-media', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body: mp4Form,
+      })
+    )
+    expect(mp4Res.status).toBe(200)
+    const mp4Json = await mp4Res.json()
+    expect(mp4Json.status).toBe('success')
+    expect(mp4Json.media.reference).toMatch(/^media\/landing\/highlight-test-clip-[a-z0-9-]+\.mp4$/)
+    expect(mp4Json.media.mimeType).toBe('video/mp4')
+    expect(mp4Json.media.kind).toBe('video')
+    expect(mp4Json.media.width).toBe(1080)
+    expect(mp4Json.media.height).toBe(1920)
+
+    // Valid WebM with form width/height fallback
+    const webmForm = new FormData()
+    webmForm.append('file', new File([makeWebm()], 'clip.webm', { type: 'video/webm' }))
+    webmForm.append('sectionKey', 'hero')
+    webmForm.append('slug', 'highlight-test-clip')
+    webmForm.append('width', '960')
+    webmForm.append('height', '540')
+
+    const webmRes = await app.handle(
+      new Request('http://localhost/api/admin/landing/upload-highlight-media', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body: webmForm,
+      })
+    )
+    expect(webmRes.status).toBe(200)
+    const webmJson = await webmRes.json()
+    expect(webmJson.media.reference).toMatch(/^media\/landing\/highlight-test-clip-[a-z0-9-]+\.webm$/)
+    expect(webmJson.media.mimeType).toBe('video/webm')
+    expect(webmJson.media.kind).toBe('video')
+    expect(webmJson.media.width).toBe(960)
+    expect(webmJson.media.height).toBe(540)
+
+    // Valid WebP image <= 5 MB
+    const webpForm = new FormData()
+    webpForm.append('file', new File([makeWebp(1600, 900)], 'photo.webp', { type: 'image/webp' }))
+    webpForm.append('sectionKey', 'hero')
+    webpForm.append('slug', 'highlight-test-clip')
+
+    const webpRes = await app.handle(
+      new Request('http://localhost/api/admin/landing/upload-highlight-media', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body: webpForm,
+      })
+    )
+    expect(webpRes.status).toBe(200)
+    const webpJson = await webpRes.json()
+    expect(webpJson.media.reference).toMatch(/^media\/landing\/highlight-test-clip-[a-z0-9-]+\.webp$/)
+    expect(webpJson.media.mimeType).toBe('image/webp')
+    expect(webpJson.media.kind).toBe('image')
+    expect(webpJson.media.width).toBe(1600)
+    expect(webpJson.media.height).toBe(900)
+  })
+
+  it('POST /api/admin/landing/upload-highlight-media enforces 5 MB image cap, 16 MB video cap, 30s duration cap, and binary magic bytes', async () => {
+    const { accessToken } = tokenService.issueAccessToken(adminUser)
+
+    // Image > 5 MB -> 413
+    const bigWebp = new Uint8Array(6 * 1024 * 1024)
+    bigWebp.set(makeWebp(1600, 900), 0)
+    const bigImageForm = new FormData()
+    bigImageForm.append('file', new File([bigWebp], 'huge.webp', { type: 'image/webp' }))
+    const bigImageRes = await app.handle(
+      new Request('http://localhost/api/admin/landing/upload-highlight-media', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body: bigImageForm,
+      })
+    )
+    expect(bigImageRes.status).toBe(413)
+    expect((await bigImageRes.json()).message).toContain('5 MB')
+
+    // Valid 12 MB MP4 (between 10 MB soft-warn and 16 MB hard cap) -> 200
+    const twelveMbForm = new FormData()
+    twelveMbForm.append('file', new File([makeMp4({ totalBytes: 12 * 1024 * 1024, durationSeconds: 15 })], 'medium.mp4', { type: 'video/mp4' }))
+    twelveMbForm.append('sectionKey', 'hero')
+    twelveMbForm.append('slug', 'highlight-test-clip')
+    const twelveMbRes = await app.handle(
+      new Request('http://localhost/api/admin/landing/upload-highlight-media', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body: twelveMbForm,
+      })
+    )
+    expect(twelveMbRes.status).toBe(200)
+    const twelveMbJson = await twelveMbRes.json()
+    expect(twelveMbJson.status).toBe('success')
+    expect(twelveMbJson.media.kind).toBe('video')
+
+    // Video > 16 MB (17 MB) -> 413
+    const bigMp4Form = new FormData()
+    bigMp4Form.append('file', new File([makeMp4({ totalBytes: 17 * 1024 * 1024 })], 'huge.mp4', { type: 'video/mp4' }))
+    const bigMp4Res = await app.handle(
+      new Request('http://localhost/api/admin/landing/upload-highlight-media', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body: bigMp4Form,
+      })
+    )
+    expect(bigMp4Res.status).toBe(413)
+    expect((await bigMp4Res.json()).message).toContain('16 MB')
+
+    // Video duration > 30s in mvhd -> 400
+    const longMp4Form = new FormData()
+    longMp4Form.append('file', new File([makeMp4({ durationSeconds: 31 })], 'long.mp4', { type: 'video/mp4' }))
+    const longMp4Res = await app.handle(
+      new Request('http://localhost/api/admin/landing/upload-highlight-media', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body: longMp4Form,
+      })
+    )
+    expect(longMp4Res.status).toBe(400)
+    expect((await longMp4Res.json()).message).toContain('30 detik')
+
+    // WebM durationSeconds > 30s -> 400
+    const longWebmForm = new FormData()
+    longWebmForm.append('file', new File([makeWebm()], 'long.webm', { type: 'video/webm' }))
+    longWebmForm.append('durationSeconds', '45')
+    const longWebmRes = await app.handle(
+      new Request('http://localhost/api/admin/landing/upload-highlight-media', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body: longWebmForm,
+      })
+    )
+    expect(longWebmRes.status).toBe(400)
+    expect((await longWebmRes.json()).message).toContain('30 detik')
+
+    // Spoofed script claiming video/mp4 -> 400
+    const spoofForm = new FormData()
+    spoofForm.append('file', new File(['<script>alert(1)</script>'], 'evil.mp4', { type: 'video/mp4' }))
+    const spoofRes = await app.handle(
+      new Request('http://localhost/api/admin/landing/upload-highlight-media', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body: spoofForm,
+      })
+    )
+    expect(spoofRes.status).toBe(400)
+
+    // QuickTime-only .mov (ftypqt  ) claiming video/mp4 -> 400
+    const movForm = new FormData()
+    movForm.append('file', new File([makeMp4({ brand: 'qt  ' })], 'movie.mp4', { type: 'video/mp4' }))
+    const movRes = await app.handle(
+      new Request('http://localhost/api/admin/landing/upload-highlight-media', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body: movForm,
+      })
+    )
+    expect(movRes.status).toBe(400)
+  })
+
   afterAll(() => {
+    if (didOverrideMediaDir) {
+      if (previousMediaDir === undefined) {
+        delete process.env.MEDIA_DIR
+      } else {
+        process.env.MEDIA_DIR = previousMediaDir
+      }
+      fs.rmSync(testMediaDir, { recursive: true, force: true })
+    }
     for (const rootCandidate of [process.cwd(), path.resolve(import.meta.dir, '../../../..')]) {
       for (const relDir of ['apps/web/public/media/landing', 'apps/web/dist/media/landing']) {
         const dir = path.resolve(rootCandidate, relDir)
         if (!fs.existsSync(dir)) continue
         for (const entry of fs.readdirSync(dir)) {
-          if (entry.startsWith('consultation-hero') && entry.endsWith('.webp')) {
+          if ((entry.startsWith('consultation-hero') && entry.endsWith('.webp'))
+            || entry.startsWith('highlight-test-clip')) {
             fs.unlinkSync(path.join(dir, entry))
           }
         }

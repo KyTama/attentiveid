@@ -3,6 +3,9 @@ import { Elysia, t } from 'elysia'
 import { eq } from 'drizzle-orm'
 import {
   getLandingContentMutationErrors,
+  HIGHLIGHT_VIDEO_MAX_BYTES,
+  HIGHLIGHT_VIDEO_MAX_DURATION_SECONDS,
+  LANDING_IMAGE_MAX_BYTES,
   type LandingContentMutation,
   validateLandingContentMutation,
 } from '@attentiveid/shared'
@@ -10,7 +13,7 @@ import { createRoleGuardPlugin } from '../security/role-guard'
 import { createAdminCapability } from '../services/authorization-capability'
 import type { AuthTokenService, AuthUserRepository } from './auth'
 import * as schema from '../db/schema'
-import { extractImageDimensions } from '../services/image-metadata'
+import { extractImageDimensions, extractVideoMetadata } from '../services/image-metadata'
 import { buildVersionedMediaFilename, saveMediaFile } from '../services/media-storage'
 import { sweepAbandonedVersionedMedia } from '../services/media-cleanup'
 
@@ -44,6 +47,27 @@ const collectLandingValidationErrors = (body: unknown): string[] => {
     return ['Payload konten landing page tidak valid atau urutan item tidak konsisten.']
   }
   return errors
+}
+
+const clampHighlightDimension = (value: unknown, fallback: number): number => {
+  const num = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(num) || num <= 0) return fallback
+  return Math.min(7680, Math.max(1, Math.round(num)))
+}
+
+const resolveLandingMediaSlug = (body: {
+  sectionKey?: string
+  itemPosition?: unknown
+  slug?: string
+  name?: string
+}): string => {
+  const rawSectionKey = (body.sectionKey || 'landing').trim().toLowerCase()
+  const safeSectionKey = rawSectionKey.replace(/[^a-z0-9_-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '') || 'landing'
+  const itemSuffix = body.itemPosition !== undefined && body.itemPosition !== null && String(body.itemPosition).trim() !== ''
+    ? `-item-${body.itemPosition}`
+    : ''
+  const rawSlug = (body.slug || body.name || `${safeSectionKey}${itemSuffix}`).trim().toLowerCase()
+  return rawSlug.replace(/[^a-z0-9_-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '') || safeSectionKey
 }
 
 const publishRevisionTransition = async (contentTransitions: any, adminCap: any, revisionId?: string) => {
@@ -420,6 +444,198 @@ export const createLandingCmsRoutes = (dependencies: LandingCmsRoutesDependencie
           summary: 'Upload landing section or item image',
           description: 'Uploads, analyzes dimensions, and registers media object for landing content.'
         }
+      }
+    )
+    .post(
+      '/api/admin/landing/upload-highlight-media',
+      async ({ body, set }: any) => {
+        try {
+          const file = body.file
+          if (!file) {
+            set.status = 400
+            return { status: 'badRequest', message: 'File media highlight wajib diunggah.' }
+          }
+
+          const maxVideoMB = Math.round(HIGHLIGHT_VIDEO_MAX_BYTES / (1024 * 1024))
+
+          if (file.size > HIGHLIGHT_VIDEO_MAX_BYTES) {
+            set.status = 413
+            const sizeMB = (file.size / (1024 * 1024)).toFixed(2)
+            return {
+              status: 'payloadTooLarge',
+              message: `Ukuran file (${sizeMB} MB) melebihi batas maksimal ${maxVideoMB} MB untuk media highlight.`,
+            }
+          }
+
+          const arrayBuffer = await file.arrayBuffer()
+          const buffer = Buffer.from(arrayBuffer)
+          if (buffer.length > HIGHLIGHT_VIDEO_MAX_BYTES) {
+            set.status = 413
+            const sizeMB = (buffer.length / (1024 * 1024)).toFixed(2)
+            return {
+              status: 'payloadTooLarge',
+              message: `Ukuran file (${sizeMB} MB) melebihi batas maksimal ${maxVideoMB} MB untuk media highlight.`,
+            }
+          }
+
+          const detectedImage = extractImageDimensions(buffer)
+          const detectedVideo = detectedImage ? null : extractVideoMetadata(buffer)
+
+          let width: number
+          let height: number
+          let mimeType: string
+          let ext: string
+          let kind: 'image' | 'video'
+
+          if (detectedImage) {
+            if (buffer.length > LANDING_IMAGE_MAX_BYTES) {
+              set.status = 413
+              const sizeMB = (buffer.length / (1024 * 1024)).toFixed(2)
+              return {
+                status: 'payloadTooLarge',
+                message: `Ukuran file gambar (${sizeMB} MB) melebihi batas maksimal 5 MB.`,
+              }
+            }
+            width = detectedImage.width || clampHighlightDimension(body.width, 1200)
+            height = detectedImage.height || clampHighlightDimension(body.height, 800)
+            mimeType = detectedImage.mimeType
+            ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/jpeg' ? 'jpg' : 'webp'
+            kind = 'image'
+          } else if (detectedVideo) {
+            if (buffer.length > HIGHLIGHT_VIDEO_MAX_BYTES) {
+              set.status = 413
+              const sizeMB = (buffer.length / (1024 * 1024)).toFixed(2)
+              return {
+                status: 'payloadTooLarge',
+                message: `Ukuran file video (${sizeMB} MB) melebihi batas maksimal ${maxVideoMB} MB. Gunakan video pendek yang ringan.`,
+              }
+            }
+            const duration = detectedVideo.durationSeconds ?? (body.durationSeconds !== undefined ? Number(body.durationSeconds) : undefined)
+            if (duration !== undefined && Number.isFinite(duration) && duration > HIGHLIGHT_VIDEO_MAX_DURATION_SECONDS) {
+              set.status = 400
+              return {
+                status: 'badRequest',
+                message: 'Durasi video melebihi batas maksimal 30 detik untuk highlight beranda.',
+              }
+            }
+            width = detectedVideo.width && detectedVideo.width > 0
+              ? clampHighlightDimension(detectedVideo.width, 1280)
+              : clampHighlightDimension(body.width, 1280)
+            height = detectedVideo.height && detectedVideo.height > 0
+              ? clampHighlightDimension(detectedVideo.height, 720)
+              : clampHighlightDimension(body.height, 720)
+            mimeType = detectedVideo.mimeType
+            ext = detectedVideo.ext
+            kind = 'video'
+          } else {
+            set.status = 400
+            return {
+              status: 'badRequest',
+              message: 'File harus berupa gambar (WebP, PNG, JPG) atau video ringkas (MP4, WebM) yang valid.',
+            }
+          }
+
+          const safeSlug = resolveLandingMediaSlug(body)
+          const filename = buildVersionedMediaFilename(safeSlug, ext)
+          const objectKey = `media/landing/${filename}`
+
+          await saveMediaFile({
+            subDir: 'landing',
+            filename,
+            buffer,
+          })
+
+          void sweepAbandonedVersionedMedia(db)
+
+          const altId = body.altId || (kind === 'video'
+            ? `Video ${body.sectionKey || 'highlight'} Attentive.id`
+            : `Gambar ${body.sectionKey || 'landing'} Attentive.id`)
+          const altEn = body.altEn || (kind === 'video'
+            ? `Attentive.id ${body.sectionKey || 'highlight'} video`
+            : `Attentive.id ${body.sectionKey || 'landing'} illustration`)
+
+          const existing = await db
+            .select({ id: schema.mediaObjects.id })
+            .from(schema.mediaObjects)
+            .where(eq(schema.mediaObjects.objectKey, objectKey))
+            .limit(1)
+
+          let mediaId: string
+          if (existing.length > 0) {
+            await db
+              .update(schema.mediaObjects)
+              .set({
+                width,
+                height,
+                mimeType,
+                byteSize: buffer.length,
+                altId,
+                altEn,
+                lifecycle: 'active',
+                updatedAt: new Date().toISOString(),
+              })
+              .where(eq(schema.mediaObjects.id, existing[0].id))
+            mediaId = existing[0].id
+          } else {
+            const [inserted] = await db
+              .insert(schema.mediaObjects)
+              .values({
+                objectKey,
+                width,
+                height,
+                mimeType,
+                byteSize: buffer.length,
+                altId,
+                altEn,
+                lifecycle: 'active',
+              })
+              .returning({ id: schema.mediaObjects.id })
+            mediaId = inserted.id
+          }
+
+          return {
+            status: 'success',
+            message: kind === 'video' ? 'Video highlight berhasil diunggah!' : 'Gambar highlight berhasil diunggah!',
+            media: {
+              id: mediaId,
+              reference: objectKey,
+              width,
+              height,
+              mimeType,
+              kind,
+              alt: {
+                id: altId,
+                en: altEn,
+              },
+            },
+          }
+        } catch (err: any) {
+          set.status = 500
+          return {
+            status: 'error',
+            message: err?.message || 'Gagal mengunggah media highlight landing page.',
+          }
+        }
+      },
+      {
+        requireRole: ['admin'],
+        body: t.Object({
+          file: t.File(),
+          sectionKey: t.Optional(t.String()),
+          itemPosition: t.Optional(t.Numeric()),
+          slug: t.Optional(t.String()),
+          name: t.Optional(t.String()),
+          altId: t.Optional(t.String()),
+          altEn: t.Optional(t.String()),
+          width: t.Optional(t.Numeric()),
+          height: t.Optional(t.Numeric()),
+          durationSeconds: t.Optional(t.Numeric()),
+        }),
+        detail: {
+          tags: ['Landing CMS'],
+          summary: 'Upload highlight image or lightweight video',
+          description: 'Uploads, verifies binary headers, checks limits, and registers image or short video media for hero highlights.',
+        },
       }
     )
 }
