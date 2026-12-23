@@ -24,6 +24,7 @@ const memoryRepository = () => {
     fileInfo: async (m) => files.get(m)?.info ?? null,
     fileData: async (m) => files.get(m)?.data ?? null,
     saveFile: async (m, fileName, data) => { files.set(m, { info: { fileName, byteSize: data.byteLength, updatedAt: '2026-10-01T00:00:00.000Z' }, data }) },
+    removeFile: async (m) => files.delete(m),
     createRequest: async (measure, code, input) => {
       const row = {
         id: crypto.randomUUID(), measure, code, name: input.name, email: input.email, institution: input.institution, purpose: input.purpose, lang: input.lang,
@@ -117,6 +118,18 @@ describe('gated scale download', () => {
     for (const path of ['/api/content/measures/kontrol-diri/document', '/api/admin/measures/kontrol-diri/document']) {
       expect((await call('GET', path)).status).toBe(404)
     }
+  })
+
+  it('lets an admin remove the file, which closes the page and stops unused links', async () => {
+    const { call, auth, ask, approved, download } = setup()
+    const { token } = await approved()
+    expect((await call('DELETE', '/api/admin/measures/kontrol-diri/document')).status).toBe(401)
+    expect((await call('DELETE', '/api/admin/measures/kontrol-diri/document', undefined, auth(psychologist))).status).toBe(403)
+    expect((await call('DELETE', '/api/admin/measures/kontrol-diri/document', undefined, auth(admin))).status).toBe(200)
+    expect(((await (await call('GET', '/api/content/measures/kontrol-diri')).json()) as { available: boolean }).available).toBe(false)
+    expect((await ask()).status).toBe(404)
+    expect((await download(token)).status).toBe(503)
+    expect((await call('DELETE', '/api/admin/measures/kontrol-diri/document', undefined, auth(admin))).status).toBe(404)
   })
 
   it('refuses a file that is not a PDF', async () => {

@@ -17,6 +17,8 @@ export interface MeasuresRepository {
   fileInfo(measure: string): Promise<MeasureFileInfo | null>
   fileData(measure: string): Promise<Buffer | null>
   saveFile(measure: string, fileName: string, data: Buffer): Promise<void>
+  /** Takes the file away, which closes the request page again. Requests stay. */
+  removeFile(measure: string): Promise<boolean>
   createRequest(measure: string, code: string, input: MeasureRequestInput): Promise<MeasureRequestRecord>
   listRequests(): Promise<MeasureRequestRecord[]>
   getRequest(id: string): Promise<MeasureRequestRecord | null>
@@ -62,6 +64,10 @@ export const createMeasuresRepository = (database: typeof defaultDb = defaultDb)
   async saveFile(measure, fileName, data) {
     const values = { fileName, data, byteSize: data.byteLength, updatedAt: new Date().toISOString() }
     await database.insert(measureFiles).values({ measure, ...values }).onConflictDoUpdate({ target: measureFiles.measure, set: values })
+  },
+  async removeFile(measure) {
+    const rows = await database.delete(measureFiles).where(eq(measureFiles.measure, measure)).returning({ measure: measureFiles.measure })
+    return rows.length > 0
   },
   async createRequest(measure, code, input) {
     const [row] = await database

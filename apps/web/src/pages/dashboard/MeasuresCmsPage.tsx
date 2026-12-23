@@ -51,6 +51,11 @@ export function MeasuresCmsPage() {
     void run(() => call(`/${measure.slug}/document`, { method: 'POST', body: form }), tx('Berkas tersimpan.', 'File saved.'))
   }
 
+  const removeFile = () => {
+    if (!window.confirm(tx('Hapus berkas PDF? Halaman permintaan akan tertutup dan tautan yang belum dipakai tidak bisa diunduh.', 'Remove the PDF? The request page closes and unused links cannot download.'))) return
+    void run(() => call(`/${measure.slug}/document`, { method: 'DELETE' }), tx('Berkas dihapus. Halaman permintaan tertutup.', 'File removed. The request page is closed.'))
+  }
+
   const decide = (request: MeasureRequestDto, action: 'approve' | 'reject') => {
     const question =
       action === 'reject'
@@ -90,6 +95,7 @@ export function MeasuresCmsPage() {
           {data?.file ? tx('Ganti berkas PDF', 'Replace the PDF') : tx('Unggah berkas PDF', 'Upload the PDF')}
           <input accept="application/pdf" className="mt-1 block text-sm" disabled={busy} onChange={upload} type="file" />
         </label>
+        {data?.file && <button className={`${link} !text-rose-700`} disabled={busy} onClick={removeFile} type="button">{tx('Hapus berkas dan tutup halaman', 'Remove file and close the page')}</button>}
       </section>
 
       <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
