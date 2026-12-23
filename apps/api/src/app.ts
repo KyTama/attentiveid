@@ -6,6 +6,8 @@ import { createAuthRoutes, type AuthDependencies } from './routes/auth';
 import { createArticleRoutes } from './routes/articles';
 import { createLandingCmsRoutes } from './routes/landing-cms';
 import { createArticleExtrasRoutes, createArticleExtrasStore, type ArticleExtrasStore } from './routes/article-extras.routes';
+import { createMeasuresRoutes } from './routes/measures.routes';
+import { createMeasuresRepository, type MeasuresRepository } from './repositories/measures.repository';
 import { createLabRoutes } from './routes/lab.routes';
 import { createLabRepository, type LabRepository } from './repositories/lab.repository';
 import { createLandingHistoryRoutes } from './routes/landing-history.routes';
@@ -102,6 +104,7 @@ export type AppDependencies = PublicContentDependencies & Partial<AuthDependenci
     paymentSecret?: string;
     freeSessionSheetSync?: FreeSessionSheetSync;
     sciBriefsRepository?: SciBriefsRepository;
+    measuresRepository?: MeasuresRepository;
     teamRepository?: TeamRepository;
     adminToolsRepository?: AdminToolsRepository;
     bookingRepository?: BookingRepository;
@@ -395,6 +398,14 @@ export const createApp = (dependencies: AppDependencies) => {
                 tokenService: dependencies.tokenService,
                 userRepository: dependencies.userRepository,
                 teamRepository: dependencies.teamRepository || createTeamRepository(dependencies.db),
+            }))
+            .use(createMeasuresRoutes({
+                tokenService: dependencies.tokenService,
+                userRepository: dependencies.userRepository,
+                repository: dependencies.measuresRepository || createMeasuresRepository(dependencies.db),
+                mailer: dependencies.mailer,
+                notifyEmail: dependencies.alertEmail || 'contact@attentiveid.com',
+                siteOrigin: dependencies.frontendOrigin,
             }))
             .use(createSciBriefsRoutes({
                 tokenService: dependencies.tokenService,

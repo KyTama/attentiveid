@@ -63,6 +63,9 @@ import { SciBriefCmsPage } from './pages/dashboard/SciBriefCmsPage'
 import { TeamCmsPage } from './pages/dashboard/TeamCmsPage'
 import { LabCmsPage } from './pages/dashboard/LabCmsPage'
 import { LaboratoryPage } from './pages/LaboratoryPage'
+import { MeasureRequestPage } from './pages/MeasureRequestPage'
+import { MeasureDownloadPage } from './pages/MeasureDownloadPage'
+import { MeasuresCmsPage } from './pages/dashboard/MeasuresCmsPage'
 import { ExperimentalFormsPage } from './pages/dashboard/ExperimentalPages'
 import { SystemMapPage } from './pages/dashboard/SystemMapPage'
 import { EXPERIMENTAL_EMAILS } from './features/experimental/access'
@@ -112,6 +115,8 @@ export function AppRoutes({
           <Route path="sci-brief" element={<SciBriefPage />} />
           <Route path="sci-brief/:slug" element={<SciBriefDetailPage />} />
           <Route path="laboratory" element={<LaboratoryPage />} />
+          <Route path="alat-ukur/unduh" element={<MeasureDownloadPage />} />
+          <Route path="alat-ukur/:slug" element={<MeasureRequestPage />} />
         </Route>
 
         {/* Native Consultation Booking Wizard (No Public Navbar/Footer Chrome) */}
@@ -194,6 +199,14 @@ export function AppRoutes({
             element={
               <ProtectedRoute allowedRoles={['admin']}>
                 <LabCmsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="measures"
+            element={
+              <ProtectedRoute allowedRoles={['admin']}>
+                <MeasuresCmsPage />
               </ProtectedRoute>
             }
           />
