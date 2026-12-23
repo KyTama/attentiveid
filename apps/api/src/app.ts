@@ -64,7 +64,7 @@ import { createSitemapRoutes } from './routes/sitemap.routes';
 import { createBookingRepository, type BookingRepository } from './repositories/booking.repository';
 import { createBookingPublicRoutes } from './routes/booking-public.routes';
 import { createBookingAdminRoutes } from './routes/booking-admin.routes';
-import { getMediaFilePath } from './services/media-storage';
+import { createMediaFileResponse, getMediaFilePath } from './services/media-storage';
 
 export type AppDependencies = PublicContentDependencies & Partial<AuthDependencies> & {
     articlesRepository?: any;
@@ -198,14 +198,14 @@ export const createApp = (dependencies: AppDependencies) => {
                 description: 'Returns basic API information and available endpoints',
             },
         })
-        .get('/media/*', ({ params, set }: { params: Record<string, string>; set: any }) => {
+        .get('/media/*', ({ params, request, set }: { params: Record<string, string>; request: Request; set: any }) => {
             const requestedPath = params['*'];
             const filePath = getMediaFilePath(requestedPath);
             if (!filePath) {
                 set.status = 404;
                 return { status: 'notFound', message: 'Media file not found' };
             }
-            return Bun.file(filePath);
+            return createMediaFileResponse(filePath, request);
         }, {
             detail: {
                 tags: ['Media'],
@@ -213,14 +213,14 @@ export const createApp = (dependencies: AppDependencies) => {
                 description: 'Serves uploaded psychologist photos and landing page media assets',
             },
         })
-        .get('/api/media/*', ({ params, set }: { params: Record<string, string>; set: any }) => {
+        .get('/api/media/*', ({ params, request, set }: { params: Record<string, string>; request: Request; set: any }) => {
             const requestedPath = params['*'];
             const filePath = getMediaFilePath(requestedPath);
             if (!filePath) {
                 set.status = 404;
                 return { status: 'notFound', message: 'Media file not found' };
             }
-            return Bun.file(filePath);
+            return createMediaFileResponse(filePath, request);
         }, {
             detail: {
                 tags: ['Media'],

@@ -218,4 +218,64 @@ describe('public content routes', () => {
         expect((await unavailable.json() as { status: string }).status).toBe('unavailable');
         expect((await missing.json() as { status: string }).status).toBe('notFound');
     });
+
+    test('GET /api/content/og-image skips .mp4/.webm hero media and never serves video bytes as og:image', async () => {
+        const fs = await import('node:fs');
+        const path = await import('node:path');
+        const { saveMediaFile } = await import('../services/media-storage');
+        const origMediaDir = process.env.MEDIA_DIR;
+        const testDir = path.resolve('/tmp/test-og-video-fallback');
+        process.env.MEDIA_DIR = testDir;
+
+        try {
+            await saveMediaFile({
+                subDir: 'landing',
+                filename: 'hero-video-og.mp4',
+                buffer: Buffer.from('fake-mp4-video-bytes-must-not-be-served-as-og'),
+            });
+
+            const store = new MemoryPreviewStore();
+            const now = () => new Date('2026-09-09T00:00:00.000Z');
+            const appWithVideoHero = createApp({
+                frontendOrigin: 'https://staging.enialslab.duckdns.org',
+                landingRepository: {
+                    getPublished: async () => ({
+                        revision: publishedLanding.revision,
+                        content: {
+                            sections: [
+                                {
+                                    key: 'hero',
+                                    media: { reference: 'media/landing/hero-video-og.mp4', width: 1280, height: 720 },
+                                },
+                            ],
+                        } as unknown as LandingContentMutation,
+                    }),
+                    getRevision: async () => null,
+                },
+                psychologistsRepository: {
+                    list: async () => [],
+                    featured: async () => [],
+                    getBySlug: async () => ({ status: 'notFound' as const }),
+                },
+                previewCapabilities: createPreviewCapabilityService({ secret, store, now }),
+                previewSessions: createPreviewSessionService({ secret, store, now }),
+            });
+
+            const res = await appWithVideoHero.handle(new Request('https://api.example.test/api/content/og-image'));
+            expect(res.headers.get('content-type') ?? '').not.toContain('video/');
+            const bytes = Buffer.from(await res.arrayBuffer());
+            expect(bytes.toString()).not.toContain('fake-mp4-video-bytes-must-not-be-served-as-og');
+            if (fs.existsSync(path.resolve(process.cwd(), 'apps/web/public/images/og-attentive.jpg'))) {
+                expect(res.status).toBe(200);
+                expect(res.headers.get('content-type')).toBe('image/jpeg');
+            }
+        } finally {
+            if (origMediaDir === undefined) {
+                delete process.env.MEDIA_DIR;
+            } else {
+                process.env.MEDIA_DIR = origMediaDir;
+            }
+            fs.rmSync(testDir, { recursive: true, force: true });
+        }
+    });
 });

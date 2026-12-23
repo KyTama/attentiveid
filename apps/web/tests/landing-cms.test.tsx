@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import type { UserDto } from '@attentiveid/shared'
+import { validateLandingContentMutation, type UserDto } from '@attentiveid/shared'
 import { AppRoutes } from '../src/App'
 import { AuthProvider } from '../src/features/auth/auth-context'
 
@@ -362,5 +362,331 @@ describe('Landing & Testimonials CMS Page Components', () => {
       ])
       expect(hero?.slideItems?.[1]?.detailIcon).toBe('clock')
     })
+  })
+
+  it('LandingCmsPage uploads Slide 1 .mp4 highlight video, renders <video> in manager & simulator, and persists schema-valid draft', async () => {
+    const originalCreateObjectURL = URL.createObjectURL
+    const originalRevokeObjectURL = URL.revokeObjectURL
+    const createSpy = vi.fn(() => 'blob:slide-video-preview')
+    const revokeSpy = vi.fn()
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createSpy, writable: true })
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revokeSpy, writable: true })
+
+    try {
+      let savedDraftBody: any = null
+      let uploadHighlightCalls = 0
+
+      const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+        if (url.endsWith('/api/auth/refresh')) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({ status: 'success', accessToken: 'valid.jwt.token', user: adminUser }),
+          })
+        }
+        if (url.endsWith('/api/admin/landing/upload-highlight-media') && init?.method === 'POST') {
+          uploadHighlightCalls += 1
+          const isSecond = uploadHighlightCalls > 1
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              status: 'uploaded',
+              message: 'Uploaded',
+              media: {
+                id: isSecond ? 'media-vid-2' : 'media-vid-1',
+                reference: isSecond
+                  ? 'media/landing/hero-slide-1-en.webm'
+                  : 'media/landing/hero-slide-1-clip.mp4',
+                width: 1280,
+                height: 720,
+                kind: 'video',
+                mimeType: isSecond ? 'video/webm' : 'video/mp4',
+                alt: { id: 'Video Slide 1', en: 'Hero Slide 1' },
+              },
+            }),
+          })
+        }
+        if (url.endsWith('/api/admin/landing/draft') && init?.method === 'PUT') {
+          savedDraftBody = JSON.parse(String(init.body))
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({ status: 'success', revision: { content: savedDraftBody } }),
+          })
+        }
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ status: 'success', content: validLandingContent }),
+        })
+      })
+      vi.stubGlobal('fetch', fetchMock)
+
+      const { container } = render(
+        <MemoryRouter initialEntries={['/dashboard/landing']}>
+          <AuthProvider>
+            <AppRoutes />
+          </AuthProvider>
+        </MemoryRouter>
+      )
+
+      await waitFor(() => {
+        expect(screen.getByText('Landing Content Editor')).toBeDefined()
+      })
+
+      const slideInput = container.querySelector('#hero-slide-0-input') as HTMLInputElement
+      expect(slideInput).not.toBeNull()
+      expect(slideInput.getAttribute('accept')).toContain('video/mp4')
+      expect(slideInput.getAttribute('accept')).toContain('video/webm')
+
+      const mp4File = new File(['lightweight-mp4'], 'highlight.mp4', { type: 'video/mp4' })
+      fireEvent.change(slideInput, { target: { files: [mp4File] } })
+
+      await waitFor(() => {
+        expect(uploadHighlightCalls).toBe(1)
+        expect(screen.getByText('Video untuk Slide #1 berhasil diperbarui!')).toBeDefined()
+      })
+
+      // Renders <video> in Slide Media Manager card AND HeroSlidePreview Live Simulator
+      const managerVideo = screen.getByLabelText('Slide 1 Video Preview') as HTMLVideoElement
+      expect(managerVideo.tagName).toBe('VIDEO')
+      expect(managerVideo.getAttribute('src')).toBe('/media/landing/hero-slide-1-clip.mp4')
+      expect(managerVideo.getAttribute('width')).toBe('1280')
+      expect(managerVideo.getAttribute('height')).toBe('720')
+
+      const simulator = screen.getByTestId('hero-slide-preview')
+      const simulatorVideo = simulator.querySelector('video[src="/media/landing/hero-slide-1-clip.mp4"]') as HTMLVideoElement | null
+      expect(simulatorVideo).not.toBeNull()
+
+      // Upload English .webm via HeroSlideElementsEditor
+      const enInput = screen.getByLabelText('Unggah foto / video English') as HTMLInputElement
+      const webmFile = new File(['lightweight-webm'], 'highlight-en.webm', { type: 'video/webm' })
+      fireEvent.change(enInput, { target: { files: [webmFile] } })
+
+      await waitFor(() => {
+        expect(uploadHighlightCalls).toBe(2)
+        expect(container.querySelector('video[src="/media/landing/hero-slide-1-en.webm"]')).not.toBeNull()
+      })
+
+      fireEvent.click(screen.getByText('Simpan Draft'))
+      await waitFor(() => {
+        expect(savedDraftBody).not.toBeNull()
+      })
+
+      expect(validateLandingContentMutation(savedDraftBody)).toBe(true)
+      const hero = savedDraftBody.sections.find((s: any) => s.key === 'hero')
+      expect(hero.slideItems[0].media.reference).toBe('media/landing/hero-slide-1-clip.mp4')
+      expect(hero.slideItems[0].media.id).toBeUndefined()
+      expect(hero.slideItems[0].media.kind).toBeUndefined()
+      expect(hero.slideItems[0].media.mimeType).toBeUndefined()
+      expect(hero.slideItems[0].mediaEn.reference).toBe('media/landing/hero-slide-1-en.webm')
+      expect(hero.slideItems[0].mediaEn.id).toBeUndefined()
+      expect(revokeSpy).toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: originalCreateObjectURL, writable: true })
+      Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: originalRevokeObjectURL, writable: true })
+    }
+  })
+
+  it('LandingCmsPage rejects oversized (> 16 MB) .mp4 video before making any upload request', async () => {
+    let uploadHighlightCalls = 0
+
+    const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (url.endsWith('/api/auth/refresh')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ status: 'success', accessToken: 'valid.jwt.token', user: adminUser }),
+        })
+      }
+      if (url.endsWith('/api/admin/landing/upload-highlight-media') && init?.method === 'POST') {
+        uploadHighlightCalls += 1
+        return Promise.resolve({ ok: true, json: async () => ({ status: 'uploaded' }) })
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ status: 'success', content: validLandingContent }),
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { container } = render(
+      <MemoryRouter initialEntries={['/dashboard/landing']}>
+        <AuthProvider>
+          <AppRoutes />
+        </AuthProvider>
+      </MemoryRouter>
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Landing Content Editor')).toBeDefined()
+    })
+
+    const slideInput = container.querySelector('#hero-slide-0-input') as HTMLInputElement
+    const oversizedMp4 = new File([new Uint8Array(17 * 1024 * 1024)], 'too-big.mp4', { type: 'video/mp4' })
+    fireEvent.change(slideInput, { target: { files: [oversizedMp4] } })
+
+    await waitFor(() => {
+      expect(screen.getByText(/melebihi batas maksimal 16 MB/i)).toBeDefined()
+    })
+    expect(uploadHighlightCalls).toBe(0)
+  })
+
+  it('LandingCmsPage uploads 12 MB .mp4 video cleanly and displays soft mobile 4G tip in success banner', async () => {
+    const originalCreateObjectURL = URL.createObjectURL
+    const originalRevokeObjectURL = URL.revokeObjectURL
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:slide-12mb'), writable: true })
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn(), writable: true })
+
+    try {
+      let uploadHighlightCalls = 0
+      const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+        if (url.endsWith('/api/auth/refresh')) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({ status: 'success', accessToken: 'valid.jwt.token', user: adminUser }),
+          })
+        }
+        if (url.endsWith('/api/admin/landing/upload-highlight-media') && init?.method === 'POST') {
+          uploadHighlightCalls += 1
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              status: 'uploaded',
+              message: 'Uploaded',
+              media: {
+                id: 'media-vid-12mb',
+                reference: 'media/landing/hero-slide-1-12mb.mp4',
+                width: 1280,
+                height: 720,
+                kind: 'video',
+                mimeType: 'video/mp4',
+                alt: { id: 'Video Slide 1', en: 'Hero Slide 1' },
+              },
+            }),
+          })
+        }
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ status: 'success', content: validLandingContent }),
+        })
+      })
+      vi.stubGlobal('fetch', fetchMock)
+
+      const { container } = render(
+        <MemoryRouter initialEntries={['/dashboard/landing']}>
+          <AuthProvider>
+            <AppRoutes />
+          </AuthProvider>
+        </MemoryRouter>
+      )
+
+      await waitFor(() => {
+        expect(screen.getByText('Landing Content Editor')).toBeDefined()
+      })
+
+      const slideInput = container.querySelector('#hero-slide-0-input') as HTMLInputElement
+      const mediumMp4 = new File([new Uint8Array(12 * 1024 * 1024)], 'medium.mp4', { type: 'video/mp4' })
+      fireEvent.change(slideInput, { target: { files: [mediumMp4] } })
+
+      await waitFor(() => {
+        expect(uploadHighlightCalls).toBe(1)
+        expect(screen.getByText(/Video untuk Slide #1 berhasil diperbarui! Tip: ukuran video \(12\.0 MB\) di atas 10 MB\. Ukuran di bawah 10 MB akan lebih mulus dimuat di koneksi mobile 4G\./i)).toBeDefined()
+      })
+    } finally {
+      Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: originalCreateObjectURL, writable: true })
+      Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: originalRevokeObjectURL, writable: true })
+    }
+  })
+
+  it('LandingCmsPage keeps uniform default framing without Mode Bingkai Visual options across slides', async () => {
+    const originalCreateObjectURL = URL.createObjectURL
+    const originalRevokeObjectURL = URL.revokeObjectURL
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:mock-media'), writable: true })
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn(), writable: true })
+
+    try {
+      let savedDraftBody: any = null
+      let uploadCount = 0
+
+      const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+        if (url.endsWith('/api/auth/refresh')) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({ status: 'success', accessToken: 'valid.jwt.token', user: adminUser }),
+          })
+        }
+        if (url.endsWith('/api/admin/landing/upload-highlight-media') && init?.method === 'POST') {
+          uploadCount += 1
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              status: 'uploaded',
+              message: 'Uploaded',
+              media: {
+                id: `media-${uploadCount}`,
+                reference: `media/landing/slide-clip-${uploadCount}.mp4`,
+                width: 1280,
+                height: 720,
+                kind: 'video',
+                mimeType: 'video/mp4',
+                alt: { id: 'Video', en: 'Video' },
+              },
+            }),
+          })
+        }
+        if (url.endsWith('/api/admin/landing/draft') && init?.method === 'PUT') {
+          savedDraftBody = JSON.parse(String(init.body))
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({ status: 'success', revision: { content: savedDraftBody } }),
+          })
+        }
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ status: 'success', content: validLandingContent }),
+        })
+      })
+      vi.stubGlobal('fetch', fetchMock)
+
+      const { container } = render(
+        <MemoryRouter initialEntries={['/dashboard/landing']}>
+          <AuthProvider>
+            <AppRoutes />
+          </AuthProvider>
+        </MemoryRouter>
+      )
+
+      await waitFor(() => {
+        expect(screen.getByText('Landing Content Editor')).toBeDefined()
+      })
+
+      // Switch to Slide 2 (pet-garden) and upload video
+      fireEvent.click(screen.getAllByRole('button', { name: /02\s+Taman & anabul/i })[0])
+      const slide2Input = container.querySelector('#hero-slide-1-input') as HTMLInputElement
+      fireEvent.change(slide2Input, {
+        target: { files: [new File(['vid'], 'pet-garden.mp4', { type: 'video/mp4' })] },
+      })
+
+      await waitFor(() => {
+        expect(uploadCount).toBe(1)
+      })
+
+      // Ensure no Mode Bingkai Visual / Cover / Contain selector is rendered
+      expect(screen.queryByRole('group', { name: /Mode bingkai visual/i })).toBeNull()
+      expect(screen.queryByText(/Penuhi Bingkai/i)).toBeNull()
+      expect(screen.queryByText(/Tampilkan Utuh/i)).toBeNull()
+
+      const simulator = screen.getByTestId('hero-slide-preview')
+      const slide2SimVideo = simulator.querySelector('video[src="/media/landing/slide-clip-1.mp4"]')!
+      expect(slide2SimVideo.className).toContain('object-cover')
+
+      fireEvent.click(screen.getByText('Simpan Draft'))
+      await waitFor(() => {
+        expect(savedDraftBody).not.toBeNull()
+      })
+      expect(validateLandingContentMutation(savedDraftBody)).toBe(true)
+      const hero = savedDraftBody.sections.find((s: any) => s.key === 'hero')
+      expect('mediaFit' in hero.slideItems[1]).toBe(false)
+    } finally {
+      Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: originalCreateObjectURL, writable: true })
+      Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: originalRevokeObjectURL, writable: true })
+    }
   })
 })

@@ -80,6 +80,7 @@ export const CUSTOM_ROUTE_RULES: Record<string, Rule> = {
     'POST /api/admin/landing/publish': any('landing:U', 'testimonials:U'),
     'POST /api/admin/landing/preview': any('landing:U', 'testimonials:U'),
     'POST /api/admin/landing/upload-image': any('landing:U', 'testimonials:U', 'team:C', 'team:U'),
+    'POST /api/admin/landing/upload-highlight-media': any('landing:U'),
     'GET /api/admin/landing/history': any('landing:R'),
     'GET /api/admin/landing/history/:id': any('landing:R'),
     'POST /api/admin/landing/history/:id/restore-highlight': any('landing:U'),

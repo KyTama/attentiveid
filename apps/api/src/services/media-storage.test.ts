@@ -14,7 +14,11 @@ describe('Media Storage Service', () => {
   const originalMediaDir = process.env.MEDIA_DIR;
 
   afterEach(() => {
-    process.env.MEDIA_DIR = originalMediaDir;
+    if (originalMediaDir === undefined) {
+      delete process.env.MEDIA_DIR;
+    } else {
+      process.env.MEDIA_DIR = originalMediaDir;
+    }
   });
 
   it('respects MEDIA_DIR environment variable when set', () => {
@@ -112,5 +116,101 @@ describe('Media Storage Service', () => {
       const distBaseline = path.resolve(rootCandidate, 'apps/web/dist/media/psychologists/baseline-sample.webp');
       if (fs.existsSync(distBaseline)) fs.unlinkSync(distBaseline);
     }
+  });
+
+  it('recognizes and deletes versioned .mp4 and .webm landing keys while sparing non-versioned video files', async () => {
+    const testDir = path.resolve('/tmp/test-media-video-cleanup');
+    process.env.MEDIA_DIR = testDir;
+
+    const mp4Name = buildVersionedMediaFilename('hero-highlight', 'mp4');
+    const webmName = buildVersionedMediaFilename('hero-highlight', 'webm');
+    const mp4Key = `media/landing/${mp4Name}`;
+    const webmKey = `media/landing/${webmName}`;
+
+    expect(isVersionedMediaObjectKey(mp4Key)).toBe(true);
+    expect(isVersionedMediaObjectKey(webmKey)).toBe(true);
+    expect(isVersionedMediaObjectKey('media/landing/static-intro.mp4')).toBe(false);
+    expect(isVersionedMediaObjectKey('media/landing/static-intro.webm')).toBe(false);
+
+    await saveMediaFile({ subDir: 'landing', filename: mp4Name, buffer: Buffer.from('mp4-bytes') });
+    await saveMediaFile({ subDir: 'landing', filename: webmName, buffer: Buffer.from('webm-bytes') });
+    await saveMediaFile({ subDir: 'landing', filename: 'static-intro.mp4', buffer: Buffer.from('keep-me') });
+
+    expect(deleteVersionedMediaFile(mp4Key)).toBe(true);
+    expect(deleteVersionedMediaFile(webmKey)).toBe(true);
+    expect(getMediaFilePath(`landing/${mp4Name}`)).toBeNull();
+    expect(getMediaFilePath(`landing/${webmName}`)).toBeNull();
+    expect(deleteVersionedMediaFile('media/landing/static-intro.mp4')).toBe(false);
+    expect(getMediaFilePath('landing/static-intro.mp4')).not.toBeNull();
+
+    fs.rmSync(testDir, { recursive: true, force: true });
+  });
+
+  it('streams media with HTTP 206 Partial Content, 416 Range Not Satisfiable, and Accept-Ranges on GET /media/*', async () => {
+    const { createApp } = await import('../app');
+    const testDir = path.resolve('/tmp/test-media-range');
+    process.env.MEDIA_DIR = testDir;
+
+    const payload = Buffer.from('0123456789abcdefghij'); // 20 bytes
+    await saveMediaFile({
+      subDir: 'landing',
+      filename: 'clip-range.mp4',
+      buffer: payload,
+    });
+
+    const app = createApp({
+      frontendOrigin: 'http://localhost:5173',
+      landingRepository: { getPublished: async () => null, getRevision: async () => null },
+      psychologistsRepository: { list: async () => [], featured: async () => [], getBySlug: async () => ({ status: 'notFound' }) },
+      previewCapabilities: { verify: async () => ({ landingRevisionId: '', expiresAt: '', tokenDigest: '' }) },
+      previewSessions: { issue: async () => ({ token: '', expiresAt: '' }), verify: async () => ({ landingRevisionId: '', expiresAt: '' }) },
+    });
+
+    // Full 200 without Range header
+    const fullRes = await app.handle(new Request('http://localhost/media/landing/clip-range.mp4'));
+    expect(fullRes.status).toBe(200);
+    expect(fullRes.headers.get('accept-ranges')).toBe('bytes');
+    expect(fullRes.headers.get('content-type')).toBe('video/mp4');
+    expect(fullRes.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(await fullRes.text()).toBe('0123456789abcdefghij');
+
+    // Partial 206 Range: bytes=0-9
+    const partRes = await app.handle(new Request('http://localhost/media/landing/clip-range.mp4', {
+      headers: { Range: 'bytes=0-9' },
+    }));
+    expect(partRes.status).toBe(206);
+    expect(partRes.headers.get('content-range')).toBe('bytes 0-9/20');
+    expect(partRes.headers.get('content-length')).toBe('10');
+    expect(partRes.headers.get('accept-ranges')).toBe('bytes');
+    expect(await partRes.text()).toBe('0123456789');
+
+    // Open-ended Range: bytes=15-
+    const tailRes = await app.handle(new Request('http://localhost/api/media/landing/clip-range.mp4', {
+      headers: { Range: 'bytes=15-' },
+    }));
+    expect(tailRes.status).toBe(206);
+    expect(tailRes.headers.get('content-range')).toBe('bytes 15-19/20');
+    expect(await tailRes.text()).toBe('fghij');
+
+    // Suffix Range: bytes=-4
+    const suffixRes = await app.handle(new Request('http://localhost/media/landing/clip-range.mp4', {
+      headers: { Range: 'bytes=-4' },
+    }));
+    expect(suffixRes.status).toBe(206);
+    expect(suffixRes.headers.get('content-range')).toBe('bytes 16-19/20');
+    expect(await suffixRes.text()).toBe('ghij');
+
+    // Unsatisfiable 416 Range
+    const invalidRes = await app.handle(new Request('http://localhost/media/landing/clip-range.mp4', {
+      headers: { Range: 'bytes=999-1024' },
+    }));
+    expect(invalidRes.status).toBe(416);
+    expect(invalidRes.headers.get('content-range')).toBe('bytes */20');
+
+    // Directory path must return 404 instead of EISDIR
+    const dirRes = await app.handle(new Request('http://localhost/media/landing'));
+    expect(dirRes.status).toBe(404);
+
+    fs.rmSync(testDir, { recursive: true, force: true });
   });
 });

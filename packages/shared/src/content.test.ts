@@ -1,9 +1,19 @@
 import { describe, expect, it } from 'bun:test'
+import { Value } from '@sinclair/typebox/value'
 import {
   ARTICLE_LIFECYCLE_STATES,
   ARTICLE_REVISION_STATES,
   generateSafeCmsId,
   getLandingContentMutationErrors,
+  HeroSlideItemSchema,
+  HIGHLIGHT_ALLOWED_IMAGE_MIMES,
+  HIGHLIGHT_ALLOWED_VIDEO_MIMES,
+  HIGHLIGHT_VIDEO_MAX_BYTES,
+  HIGHLIGHT_VIDEO_MAX_DURATION_SECONDS,
+  HIGHLIGHT_VIDEO_SOFT_WARN_BYTES,
+  inferMediaMimeType,
+  isVideoMediaReference,
+  LANDING_IMAGE_MAX_BYTES,
   LANDING_REPEATER_BOUNDS,
   LANDING_SECTION_ORDER,
   MEDIA_LIFECYCLE_STATES,
@@ -346,4 +356,104 @@ it('accepts a public testimonial section with fewer than three shown, so the pag
     const sections = content.sections.map((section: any) => (section.key === 'clientStories' ? { ...section, items: section.items.slice(0, count) } : section))
     expect(validateLandingContentMutation({ ...content, sections })).toBe(true)
   }
+})
+
+describe('highlight video media contracts and helpers', () => {
+  it('exports locked size, duration, and MIME limits', () => {
+    expect(LANDING_IMAGE_MAX_BYTES).toBe(5 * 1024 * 1024)
+    expect(HIGHLIGHT_VIDEO_MAX_BYTES).toBe(16 * 1024 * 1024)
+    expect(HIGHLIGHT_VIDEO_SOFT_WARN_BYTES).toBe(10 * 1024 * 1024)
+    expect(HIGHLIGHT_VIDEO_MAX_DURATION_SECONDS).toBe(30)
+    expect(HIGHLIGHT_ALLOWED_IMAGE_MIMES).toEqual(['image/webp', 'image/png', 'image/jpeg'])
+    expect(HIGHLIGHT_ALLOWED_VIDEO_MIMES).toEqual(['video/mp4', 'video/webm'])
+  })
+
+  it('detects video references and infers MIME types accurately', () => {
+    expect(isVideoMediaReference('media/landing/hero-1-m0abc123.mp4')).toBe(true)
+    expect(isVideoMediaReference('/media/landing/hero-1-m0abc123.WEBM?v=1#t=2')).toBe(true)
+    expect(isVideoMediaReference('media/landing/hero-1-m0abc123.webp')).toBe(false)
+    expect(isVideoMediaReference('media/landing/hero-1-m0abc123.mov')).toBe(false)
+    expect(isVideoMediaReference(null)).toBe(false)
+    expect(isVideoMediaReference('')).toBe(false)
+
+    expect(inferMediaMimeType('media/landing/clip.mp4')).toBe('video/mp4')
+    expect(inferMediaMimeType('/media/landing/clip.webm?cache=1')).toBe('video/webm')
+    expect(inferMediaMimeType('media/landing/pic.png')).toBe('image/png')
+    expect(inferMediaMimeType('media/landing/pic.jpg')).toBe('image/jpeg')
+    expect(inferMediaMimeType('media/landing/pic.jpeg')).toBe('image/jpeg')
+    expect(inferMediaMimeType('media/landing/pic.webp')).toBe('image/webp')
+    expect(inferMediaMimeType(undefined)).toBe('image/webp')
+  })
+
+  it('accepts .mp4 and .webm references across hero.media, slideItems[].media, slideItems[].mediaEn, and slideItems[].elements[].media', () => {
+    const raw: any = validLandingMutation()
+    raw.sections[0].media = {
+      reference: 'media/landing/hero-main-abc123-1a2b3c.mp4',
+      width: 1280,
+      height: 720,
+      alt: localized('Video hero', 'Hero video'),
+    }
+    raw.sections[0].slideItems = [
+      {
+        id: 'practice',
+        tag: localized('Tag', 'Tag'),
+        headline: localized('Judul', 'Headline'),
+        description: localized('Deskripsi', 'Description'),
+        primaryCta: localized('Mulai', 'Start'),
+        secondaryCta: localized('Lihat', 'View'),
+        media: {
+          reference: 'media/landing/slide-id-abc123-1a2b3c.mp4',
+          width: 1280,
+          height: 720,
+        },
+        mediaEn: {
+          reference: 'media/landing/slide-en-abc123-1a2b3c.webm',
+          width: 1280,
+          height: 720,
+        },
+        elements: [
+          {
+            key: 'circlePhoto',
+            media: {
+              reference: 'media/landing/element-abc123-1a2b3c.webm',
+              width: 640,
+              height: 360,
+            },
+          },
+        ],
+      },
+    ]
+
+    const normalized = normalizeLandingContentMutation(raw)
+    expect(validateLandingContentMutation(normalized)).toBe(true)
+    const hero: any = normalized.sections[0]
+    expect(hero.media.reference).toBe('media/landing/hero-main-abc123-1a2b3c.mp4')
+    expect(hero.slideItems[0].media.reference).toBe('media/landing/slide-id-abc123-1a2b3c.mp4')
+    expect(hero.slideItems[0].mediaEn.reference).toBe('media/landing/slide-en-abc123-1a2b3c.webm')
+    expect(hero.slideItems[0].elements[0].media.reference).toBe('media/landing/element-abc123-1a2b3c.webm')
+  })
+
+  it('omits per-slide mediaFit from schema and strips stray mediaFit fields during normalization', () => {
+    const baseSlide = {
+      id: 'practice',
+      tag: localized('Tag', 'Tag'),
+      headline: localized('Judul', 'Headline'),
+      description: localized('Deskripsi', 'Description'),
+      primaryCta: localized('Mulai', 'Start'),
+      secondaryCta: localized('Lihat', 'View'),
+    }
+
+    expect(Value.Check(HeroSlideItemSchema, baseSlide)).toBe(true)
+    expect(Value.Check(HeroSlideItemSchema, { ...baseSlide, mediaFit: 'contain' })).toBe(false)
+
+    const rawWithLegacyFit: any = validLandingMutation()
+    rawWithLegacyFit.sections[0].slideItems = [
+      { ...baseSlide, id: 'slide-legacy', mediaFit: 'contain' },
+    ]
+    expect(validateLandingContentMutation(rawWithLegacyFit)).toBe(false)
+
+    const normalized: any = normalizeLandingContentMutation(rawWithLegacyFit)
+    expect(validateLandingContentMutation(normalized)).toBe(true)
+    expect('mediaFit' in normalized.sections[0].slideItems[0]).toBe(false)
+  })
 })

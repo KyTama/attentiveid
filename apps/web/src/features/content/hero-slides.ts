@@ -1,5 +1,6 @@
 import {
   HERO_SLIDES_MAX,
+  isVideoMediaReference,
   type HeroSlideIcon,
   type HeroSlideItem,
   type HeroSlideLayout,
@@ -31,6 +32,7 @@ export interface ResolvedHeroSlide {
   secondaryCtaUrl: string
   imageSrc: string
   imageAlt: string
+  isVideo: boolean
   hasCustomMedia: boolean
   imageWidth?: number
   imageHeight?: number
@@ -40,6 +42,8 @@ export interface ResolvedHeroSlide {
   texts: Record<string, string>
   /** Picture per image part: staff's own, else the built-in one. */
   images: Record<string, string>
+  /** Explicit dimensions for overridden image/video sub-elements to prevent CLS. */
+  imageDimensions: Record<string, { width?: number; height?: number }>
 }
 
 export const HERO_SLIDE_LAYOUT_LABELS: Record<HeroSlideLayout, string> = {
@@ -324,10 +328,16 @@ export function resolveHeroSlides(
     const overrides = new Map((item.elements ?? []).map((element) => [element.key, element]))
     const texts: Record<string, string> = {}
     const images: Record<string, string> = {}
+    const imageDimensions: Record<string, { width?: number; height?: number }> = {}
     for (const element of HERO_ELEMENTS[layout]) {
       const override = overrides.get(element.key)
       if (element.kind === 'text') texts[element.key] = override?.text?.[locale] || element.text?.[locale] || ''
-      if (element.kind === 'image') images[element.key] = normalizeMediaReference(override?.media?.reference) || element.src || ''
+      if (element.kind === 'image') {
+        images[element.key] = normalizeMediaReference(override?.media?.reference) || element.src || ''
+        if (override?.media && (override.media.width !== undefined || override.media.height !== undefined)) {
+          imageDimensions[element.key] = { width: override.media.width, height: override.media.height }
+        }
+      }
     }
     const imageSrc = customRef || fallbackMedia.src
 
@@ -352,12 +362,14 @@ export function resolveHeroSlides(
       secondaryCtaUrl: legacyBriefUrl(layout, item.secondaryCtaUrl),
       imageSrc,
       imageAlt: media?.alt?.[locale] || fallbackMedia.alt[locale],
+      isVideo: isVideoMediaReference(imageSrc),
       hasCustomMedia: Boolean(customRef),
       imageWidth: media?.width,
       imageHeight: media?.height,
       hidden: (item.elements ?? []).filter((element) => element.hidden).map((element) => element.key),
       texts,
       images,
+      imageDimensions,
     }
   })
 }

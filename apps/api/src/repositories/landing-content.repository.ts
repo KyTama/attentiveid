@@ -70,7 +70,11 @@ export const decodeHeroExtraPayload = (raw: string | null | undefined): Record<s
             extra.secondaryCtaUrl = parsed.secondaryCtaUrl;
         }
         if (Array.isArray(parsed.slideItems)) {
-            extra.slideItems = parsed.slideItems;
+            extra.slideItems = parsed.slideItems.map((item: unknown) => {
+                if (!item || typeof item !== 'object') return item;
+                const { mediaFit: _legacyMediaFit, ...rest } = item as Record<string, unknown>;
+                return rest;
+            });
         }
         if (parsed.campaigns && typeof parsed.campaigns === 'object') {
             extra.campaigns = parsed.campaigns;

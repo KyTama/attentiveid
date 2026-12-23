@@ -1,15 +1,111 @@
-import { motion } from 'framer-motion'
+import { useEffect, useRef } from 'react'
+import { motion, useReducedMotion } from 'framer-motion'
+import { isVideoMediaReference } from '@attentiveid/shared'
 import { useHeroPsychologist } from '@/features/psychologists/use-hero-psychologist'
 import type { ResolvedHeroSlide } from '@/features/content/hero-slides'
 import { HERO_SLIDE_ICON_COMPONENTS } from '@/features/content/hero-slide-icons'
 
 const CONTENT_EASE = [0.2, 0.7, 0.2, 1] as const
 
+interface HeroVisualMediaProps {
+  src: string
+  alt: string
+  width: number | string
+  height: number | string
+  className: string
+  loading?: 'eager' | 'lazy'
+  fetchPriority?: 'high' | 'low' | 'auto'
+  isActive?: boolean
+  onVideoDurationChange?: (durationSeconds: number) => void
+}
+
+function HeroVisualMedia({
+  src,
+  alt,
+  width,
+  height,
+  className,
+  loading,
+  fetchPriority,
+  isActive = true,
+  onVideoDurationChange,
+}: HeroVisualMediaProps) {
+  const shouldReduceMotion = useReducedMotion()
+  const shouldPlay = Boolean(isActive) && !shouldReduceMotion
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const isVideo = isVideoMediaReference(src)
+
+  useEffect(() => {
+    if (!isVideo) return
+    const video = videoRef.current
+    if (!video) return
+    video.muted = true
+    video.defaultMuted = true
+    if (!shouldPlay) {
+      try {
+        video.pause?.()
+      } catch {
+        // jsdom safe
+      }
+      return
+    }
+    try {
+      const playPromise = video.play?.()
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {})
+      }
+    } catch {
+      // jsdom safe
+    }
+  }, [isVideo, src, shouldPlay])
+
+  if (!isVideo) {
+    return (
+      <img
+        src={src}
+        alt={alt}
+        width={width}
+        height={height}
+        loading={loading}
+        fetchPriority={fetchPriority}
+        className={className}
+      />
+    )
+  }
+
+  const parsedWidth = Number(width)
+  const parsedHeight = Number(height)
+  const numericWidth = Number.isFinite(parsedWidth) && parsedWidth > 0 ? Math.round(parsedWidth) : 1280
+  const numericHeight = Number.isFinite(parsedHeight) && parsedHeight > 0 ? Math.round(parsedHeight) : 720
+
+  return (
+    <video
+      ref={videoRef}
+      src={src}
+      width={numericWidth}
+      height={numericHeight}
+      preload="metadata"
+      muted
+      loop
+      playsInline
+      autoPlay={shouldPlay}
+      onLoadedMetadata={(event) => {
+        const d = event.currentTarget.duration
+        if (Number.isFinite(d) && d > 0) onVideoDurationChange?.(d)
+      }}
+      className={className}
+      aria-label={alt || undefined}
+      aria-hidden={alt === '' ? true : undefined}
+    />
+  )
+}
+
 interface HeroSlideVisualProps {
   slide: ResolvedHeroSlide
   isId: boolean
   isActive?: boolean
   compact?: boolean
+  onVideoDurationChange?: (durationSeconds: number) => void
 }
 
 export function HeroSlideVisual({
@@ -17,12 +113,17 @@ export function HeroSlideVisual({
   isId,
   isActive = true,
   compact = false,
+  onVideoDurationChange,
 }: HeroSlideVisualProps) {
   const portalPsychologist = useHeroPsychologist(slide.layout === 'wisdom-ella' ? 'gisella' : null, isId ? 'id' : 'en')
-  const useWarmBackdrop = slide.layout === 'big10' && slide.hasCustomMedia
+  const useWarmBackdrop = slide.layout === 'big10' && slide.hasCustomMedia && !slide.isVideo
   const show = (key: string) => !slide.hidden.includes(key)
   const words = (key: string) => slide.texts[key] ?? ''
   const pic = (key: string) => slide.images[key] ?? ''
+  const dim = (key: string, defaultW: number, defaultH: number) => ({
+    width: slide.imageDimensions?.[key]?.width || defaultW,
+    height: slide.imageDimensions?.[key]?.height || defaultH,
+  })
   const lines = (key: string) => words(key).split('\n').filter(Boolean)
   const PillIcon = slide.pillIcon !== 'none' ? HERO_SLIDE_ICON_COMPONENTS[slide.pillIcon] : null
   const containerClass = compact
@@ -30,41 +131,51 @@ export function HeroSlideVisual({
     : `relative h-[340px] sm:h-[400px] lg:h-[640px] w-full overflow-hidden rounded-tl-[120px] lg:rounded-tl-[200px] ${useWarmBackdrop ? 'bg-[#F6F0E6]' : 'bg-[#ECE3D4]'}`
 
   if (slide.layout === 'pet-garden') {
+    const showKittens = show('kittensBox')
+    const showTabby = show('tabbyBox')
+    const hasRightMosaic = showKittens || showTabby
+
     return (
       <div className={containerClass}>
         <div className="grid h-full min-h-[inherit] grid-cols-[1.05fr_0.95fr] grid-rows-[1.05fr_0.95fr] gap-2.5">
-          <div className="row-span-2 min-h-0 min-w-0 overflow-hidden rounded-tl-[120px] lg:rounded-tl-[200px]">
-            {show('photo') && <img
+          <div className={`${hasRightMosaic ? 'row-span-2' : 'col-span-2 row-span-2'} min-h-0 min-w-0 overflow-hidden rounded-tl-[120px] lg:rounded-tl-[200px]`}>
+            {show('photo') && <HeroVisualMedia
               src={slide.imageSrc}
               alt={slide.imageAlt}
-              width="1200"
-              height="1600"
+              width={slide.imageWidth || 1200}
+              height={slide.imageHeight || 1600}
               fetchPriority={isActive ? 'auto' : 'low'}
-              className="h-full w-full object-cover object-[50%_60%]"
+              isActive={isActive}
+              onVideoDurationChange={onVideoDurationChange}
+              className={slide.isVideo ? 'h-full w-full object-cover object-center' : 'h-full w-full object-cover object-[50%_60%]'}
             />}
           </div>
-          <div className="min-h-0 min-w-0 overflow-hidden">
-            {show('kittensBox') && <img
-              src={pic('kittens')}
-              alt={isId ? 'Tiga anak kucing di ruang tunggu Attentive' : 'Three kittens at Attentive'}
-              width="960"
-              height="1280"
-              loading="lazy"
-              fetchPriority="low"
-              className="h-full w-full object-cover object-[50%_45%]"
-            />}
-          </div>
-          <div className="min-h-0 min-w-0 overflow-hidden">
-            {show('tabbyBox') && <img
-              src={pic('tabby')}
-              alt={isId ? 'Kucing tabby sedang beristirahat' : 'Tabby cat asleep'}
-              width="1200"
-              height="1600"
-              loading="lazy"
-              fetchPriority="low"
-              className="h-full w-full object-cover object-[50%_24%]"
-            />}
-          </div>
+          {showKittens && (
+            <div className={`${!showTabby ? 'row-span-2' : ''} min-h-0 min-w-0 overflow-hidden`}>
+              <HeroVisualMedia
+                src={pic('kittens')}
+                alt={isId ? 'Tiga anak kucing di ruang tunggu Attentive' : 'Three kittens at Attentive'}
+                {...dim('kittens', 960, 1280)}
+                loading="lazy"
+                fetchPriority="low"
+                isActive={isActive}
+                className="h-full w-full object-cover object-[50%_45%]"
+              />
+            </div>
+          )}
+          {showTabby && (
+            <div className={`${!showKittens ? 'row-span-2' : ''} min-h-0 min-w-0 overflow-hidden`}>
+              <HeroVisualMedia
+                src={pic('tabby')}
+                alt={isId ? 'Kucing tabby sedang beristirahat' : 'Tabby cat asleep'}
+                {...dim('tabby', 1200, 1600)}
+                loading="lazy"
+                fetchPriority="low"
+                isActive={isActive}
+                className="h-full w-full object-cover object-[50%_24%]"
+              />
+            </div>
+          )}
         </div>
 
         {/* Circular cat vignette overlay */}
@@ -73,18 +184,22 @@ export function HeroSlideVisual({
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.65, ease: CONTENT_EASE, delay: 0.2 }}
           className={`absolute z-10 overflow-hidden rounded-full border-[#F5EFE5] shadow-xl ${
-            compact
-              ? 'bottom-3 left-[calc(52.5%-48px)] size-24 border-4'
-              : 'bottom-4 left-[calc(52.5%-60px)] size-[120px] border-[6px] sm:bottom-8 sm:left-[calc(52.5%-95px)] sm:size-[190px] sm:border-[7px]'
+            hasRightMosaic
+              ? compact
+                ? 'bottom-3 left-[calc(52.5%-48px)] size-24 border-4'
+                : 'bottom-4 left-[calc(52.5%-60px)] size-[120px] border-[6px] sm:bottom-8 sm:left-[calc(52.5%-95px)] sm:size-[190px] sm:border-[7px]'
+              : compact
+                ? 'bottom-3 left-3 size-20 border-4'
+                : 'bottom-4 left-4 size-[110px] border-[6px] sm:bottom-7 sm:left-7 sm:size-[156px] sm:border-[7px]'
           }`}
         >
-          <img
+          <HeroVisualMedia
             src={pic('circlePhoto')}
             alt={isId ? 'Kucing putih sedang tidur nyenyak' : 'White cat napping'}
-            width="960"
-            height="1280"
+            {...dim('circlePhoto', 960, 1280)}
             loading="lazy"
             fetchPriority="low"
+            isActive={isActive}
             className="h-full w-full object-cover object-[45%_40%]"
           />
         </motion.div>}
@@ -107,14 +222,16 @@ export function HeroSlideVisual({
     if (slide.hasCustomMedia && show('photo')) {
       return (
         <div className={containerClass}>
-          <img
+          <HeroVisualMedia
             src={slide.imageSrc}
             alt={slide.imageAlt}
             width={slide.imageWidth || 1448}
             height={slide.imageHeight || 1086}
             loading={isActive ? 'eager' : 'lazy'}
             fetchPriority={isActive ? 'auto' : 'low'}
-            className="h-full w-full object-contain"
+            isActive={isActive}
+            onVideoDurationChange={onVideoDurationChange}
+            className={slide.isVideo ? 'h-full w-full object-cover object-center' : 'h-full w-full object-contain'}
           />
         </div>
       )
@@ -141,14 +258,14 @@ export function HeroSlideVisual({
           <span className="absolute -top-3 left-3 sm:left-4 whitespace-nowrap rounded-full bg-[#14284B] px-2.5 py-1 text-[9px] sm:text-[10.5px] font-bold tracking-[0.14em] uppercase text-[#E2AE52]">
             {words('normLabel')}
           </span>
-          <img
+          <HeroVisualMedia
             src={pic('normImage')}
             alt={slide.imageAlt}
-            width="1880"
-            height="1280"
+            {...dim('normImage', 1880, 1280)}
             loading="lazy"
             fetchPriority="low"
-            className="block h-auto w-full rounded-[6px]"
+            isActive={isActive}
+            className={isVideoMediaReference(pic('normImage')) ? 'block aspect-[1880/1280] max-h-[190px] sm:max-h-[230px] w-full rounded-[6px] object-cover' : 'block h-auto w-full rounded-[6px]'}
           />
         </motion.div>}
 
@@ -166,14 +283,14 @@ export function HeroSlideVisual({
           <span className="absolute -top-3 left-3 sm:left-4 whitespace-nowrap rounded-full bg-[#14284B] px-2.5 py-1 text-[9px] sm:text-[10.5px] font-bold tracking-[0.14em] uppercase text-[#E2AE52]">
             {words('typeLabel')}
           </span>
-          <img
+          <HeroVisualMedia
             src={pic('typeImage')}
             alt={isId ? 'Cuplikan kode tipe kepribadian Attentive' : 'Report excerpt: Attentive type code'}
-            width="2230"
-            height="570"
+            {...dim('typeImage', 2230, 570)}
             loading="lazy"
             fetchPriority="low"
-            className="block h-auto w-full rounded-[6px]"
+            isActive={isActive}
+            className={isVideoMediaReference(pic('typeImage')) ? 'block aspect-[16/9] max-h-[120px] sm:max-h-[165px] w-full rounded-[6px] object-cover' : 'block h-auto w-full rounded-[6px]'}
           />
         </motion.div>}
 
@@ -197,14 +314,14 @@ export function HeroSlideVisual({
           <div className="mt-3 flex items-center">
             {show('avatars') && <div className="flex items-center -space-x-2.5">
               {['avatar1', 'avatar2', 'avatar3', 'avatar4'].map(pic).map((avatarSrc, idx) => (
-                <img
+                <HeroVisualMedia
                   key={idx}
                   src={avatarSrc}
                   alt=""
-                  width="44"
-                  height="44"
+                  {...dim('avatar' + (idx + 1), 44, 44)}
                   loading="lazy"
                   fetchPriority="low"
+                  isActive={isActive}
                   className={`size-10 rounded-full border-2 border-white object-cover shadow-xs ${
                     idx === 3 ? 'object-[50%_25%]' : ''
                   }`}
@@ -239,19 +356,61 @@ export function HeroSlideVisual({
   }
 
   if (slide.layout === 'scientific-brief') {
-    // Staff uploaded their own picture and hid all the paper sheets and cards around it: let it fill the whole box.
-    if (slide.hasCustomMedia && show('photo') && !['leftSheet', 'rightSheet', 'stat', 'badge', 'pill'].some(show)) {
+    const hasPaperSheets = ['leftSheet', 'rightSheet', 'badge'].some(show)
+    const statCard = show('stat') && (
+      <motion.div
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.7, ease: CONTENT_EASE, delay: 0.5 }}
+        className={`absolute z-[5] rounded-[16px] bg-[#14284B] text-white shadow-[0_22px_44px_-14px_rgba(20,40,75,0.45)] ${
+          compact
+            ? 'bottom-3 left-3 w-[170px] p-3'
+            : 'bottom-3.5 left-3.5 w-[190px] p-3 sm:bottom-[34px] sm:left-[66px] sm:w-[250px] sm:p-[16px_18px]'
+        }`}
+      >
+        <b className={`block font-bold leading-none tracking-[-0.03em] text-[#E2AE52] tabular-nums ${compact ? 'text-2xl' : 'text-[28px] sm:text-[40px]'}`}>
+          {words('statNumber')}
+        </b>
+        <span className="mt-1.5 block text-[11.5px] sm:text-[13px] leading-[1.4] text-[#DBE2EE]">
+          {words('statText')}
+        </span>
+        <small className="mt-1.5 block text-[10px] sm:text-[10.5px] tracking-[0.04em] text-[#8FA0BD]">
+          {words('statSource')}
+        </small>
+      </motion.div>
+    )
+    const pillBadge = show('pill') && (
+      <div className="hidden sm:inline-flex absolute right-[30px] bottom-[30px] z-[6] items-center gap-2 rounded-full bg-white/92 backdrop-blur-md px-3.5 py-2 text-xs font-bold text-[#14284B] shadow-[0_8px_20px_rgba(20,40,75,0.12)]">
+        {PillIcon && (
+          <span
+            className="grid size-[22px] place-items-center rounded-full bg-[#E2AE52] text-[#14284B]"
+            data-testid="hero-pill-icon"
+            data-icon={slide.pillIcon}
+          >
+            <PillIcon size={12} aria-hidden="true" />
+          </span>
+        )}
+        <span>{words('pillText')}</span>
+      </div>
+    )
+
+    // Staff uploaded their own picture and hid all the paper sheets around it: let it fill the whole box.
+    if (slide.hasCustomMedia && show('photo') && !hasPaperSheets) {
       return (
         <div className={containerClass}>
-          <img
+          <HeroVisualMedia
             src={slide.imageSrc}
             alt={slide.imageAlt}
-            width="1600"
-            height="1600"
-            loading="lazy"
+            width={slide.imageWidth || 1600}
+            height={slide.imageHeight || 1600}
+            loading={isActive ? 'eager' : 'lazy'}
             fetchPriority={isActive ? 'auto' : 'low'}
-            className="h-full w-full object-cover"
+            isActive={isActive}
+            onVideoDurationChange={onVideoDurationChange}
+            className="h-full w-full object-cover object-center"
           />
+          {statCard}
+          {pillBadge}
         </div>
       )
     }
@@ -269,14 +428,14 @@ export function HeroSlideVisual({
           transition={{ duration: 0.7, ease: CONTENT_EASE, delay: 0.15 }}
           className="hidden sm:block absolute left-[76px] lg:left-[96px] top-[78px] w-[42%] max-w-[310px] rounded-[6px] overflow-hidden shadow-[0_26px_50px_-18px_rgba(20,40,75,0.35)] -rotate-[7deg]"
         >
-          <img
+          <HeroVisualMedia
             src={pic('leftImage')}
             alt={isId ? 'Ringkasan ilmiah Desember: How We Hold On' : 'How We Hold On, December brief'}
-            width="1653"
-            height="1150"
+            {...dim('leftImage', 1653, 1150)}
             loading="lazy"
             fetchPriority="low"
-            className="block h-auto w-full"
+            isActive={isActive}
+            className={isVideoMediaReference(pic('leftImage')) ? 'block aspect-[4/3] max-h-[220px] w-full object-cover' : 'block h-auto w-full'}
           />
         </motion.div>}
 
@@ -287,14 +446,14 @@ export function HeroSlideVisual({
           transition={{ duration: 0.7, ease: CONTENT_EASE, delay: 0.25 }}
           className="absolute right-2.5 top-5 w-[45%] sm:right-[34px] sm:top-[40px] sm:w-[46%] max-w-[340px] rounded-[6px] overflow-hidden shadow-[0_26px_50px_-18px_rgba(20,40,75,0.35)] rotate-[5deg]"
         >
-          <img
+          <HeroVisualMedia
             src={pic('rightImage')}
             alt={isId ? 'Riset More Than Mine' : 'More Than Mine: would anyone die for their cat or dog?'}
-            width="1653"
-            height="1150"
+            {...dim('rightImage', 1653, 1150)}
             loading="lazy"
             fetchPriority="low"
-            className="block h-auto w-full"
+            isActive={isActive}
+            className={isVideoMediaReference(pic('rightImage')) ? 'block aspect-[4/3] max-h-[160px] sm:max-h-[230px] w-full object-cover' : 'block h-auto w-full'}
           />
         </motion.div>}
 
@@ -312,52 +471,28 @@ export function HeroSlideVisual({
           {show('badge') && <span className="absolute -top-3.5 right-3 sm:right-[18px] whitespace-nowrap rounded-full bg-[#14284B] px-2.5 py-1 text-[9.5px] sm:text-[10.5px] font-bold tracking-[0.14em] uppercase text-[#E2AE52]">
             {words('badgeText')}
           </span>}
-          <img
+          <HeroVisualMedia
             src={slide.imageSrc}
             alt={slide.imageAlt}
-            width="1653"
-            height="1240"
+            width={slide.imageWidth || 1653}
+            height={slide.imageHeight || 1240}
             loading="lazy"
             fetchPriority="low"
-            className="block h-auto w-full rounded-[6px]"
+            isActive={isActive}
+            onVideoDurationChange={onVideoDurationChange}
+            className={
+              slide.isVideo
+                ? 'block aspect-[4/3] max-h-[190px] sm:max-h-[250px] lg:max-h-[320px] w-full rounded-[6px] object-cover'
+                : 'block h-auto w-full rounded-[6px]'
+            }
           />
         </motion.div>}
 
         {/* Dark Navy Stat Callout Card */}
-        {show('stat') && <motion.div
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.7, ease: CONTENT_EASE, delay: 0.5 }}
-          className={`absolute z-[5] rounded-[16px] bg-[#14284B] text-white shadow-[0_22px_44px_-14px_rgba(20,40,75,0.45)] ${
-            compact
-              ? 'bottom-3 left-3 w-[170px] p-3'
-              : 'bottom-3.5 left-3.5 w-[190px] p-3 sm:bottom-[34px] sm:left-[66px] sm:w-[250px] sm:p-[16px_18px]'
-          }`}
-        >
-          <b className={`block font-bold leading-none tracking-[-0.03em] text-[#E2AE52] tabular-nums ${compact ? 'text-2xl' : 'text-[28px] sm:text-[40px]'}`}>
-            {words('statNumber')}
-          </b>
-          <span className="mt-1.5 block text-[11.5px] sm:text-[13px] leading-[1.4] text-[#DBE2EE]">
-            {words('statText')}
-          </span>
-          <small className="mt-1.5 block text-[10px] sm:text-[10.5px] tracking-[0.04em] text-[#8FA0BD]">
-            {words('statSource')}
-          </small>
-        </motion.div>}
+        {statCard}
 
         {/* Bottom-right pill */}
-        {show('pill') && <div className="hidden sm:inline-flex absolute right-[30px] bottom-[30px] z-[6] items-center gap-2 rounded-full bg-white/92 backdrop-blur-md px-3.5 py-2 text-xs font-bold text-[#14284B] shadow-[0_8px_20px_rgba(20,40,75,0.12)]">
-          {PillIcon && (
-            <span
-              className="grid size-[22px] place-items-center rounded-full bg-[#E2AE52] text-[#14284B]"
-              data-testid="hero-pill-icon"
-              data-icon={slide.pillIcon}
-            >
-              <PillIcon size={12} aria-hidden="true" />
-            </span>
-          )}
-          <span>{words('pillText')}</span>
-        </div>}
+        {pillBadge}
       </div>
     )
   }
@@ -382,19 +517,22 @@ export function HeroSlideVisual({
       ? 'Kamu boleh mulai dari bagian yang terasa paling sulit untuk dijelaskan.'
       : 'You can start with the part that feels hardest to explain.'
     const quote = words('quoteText') || portalPsychologist?.conversationQuote?.trim() || typedQuote
+    const hasLeftOverlayCards = show('quote') || show('focus')
 
     return (
       <div className={containerClass}>
         {/* Portrait on right edge with rounded arch */}
-        <div className="absolute inset-y-0 right-0 w-full lg:w-[64%] overflow-hidden rounded-tl-[120px] lg:rounded-tl-[190px]">
-          {show('photo') && <img
+        <div className={`absolute inset-y-0 right-0 w-full ${hasLeftOverlayCards ? 'lg:w-[64%]' : 'lg:w-full'} overflow-hidden rounded-tl-[120px] lg:rounded-tl-[190px]`}>
+          {show('photo') && <HeroVisualMedia
             src={slide.imageSrc}
             alt={slide.imageAlt}
-            width="600"
-            height="750"
+            width={slide.imageWidth || 600}
+            height={slide.imageHeight || 750}
             loading="lazy"
             fetchPriority="low"
-            className="h-full w-full object-cover object-[50%_22%]"
+            isActive={isActive}
+            onVideoDurationChange={onVideoDurationChange}
+            className={slide.isVideo ? 'h-full w-full object-cover object-center' : 'h-full w-full object-cover object-[50%_22%]'}
           />}
         </div>
 
@@ -469,13 +607,15 @@ export function HeroSlideVisual({
   // Default layout: Slide 01 (`practice`)
   return (
     <div className={containerClass}>
-      {show('photo') && <img
+      {show('photo') && <HeroVisualMedia
         src={slide.imageSrc}
         alt={slide.imageAlt}
-        width="3072"
-        height="4096"
+        width={slide.imageWidth || 3072}
+        height={slide.imageHeight || 4096}
         fetchPriority={isActive && slide.index === 0 ? 'high' : undefined}
-        className="h-full w-full object-cover object-[48%_42%]"
+        isActive={isActive}
+        onVideoDurationChange={onVideoDurationChange}
+        className={slide.isVideo ? 'h-full w-full object-cover object-center' : 'h-full w-full object-cover object-[48%_42%]'}
       />}
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#14284B]/30 via-transparent to-black/5" />
 

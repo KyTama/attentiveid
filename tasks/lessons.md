@@ -185,3 +185,15 @@
   1. Whenever a slide layout exposes CMS-owned fields (`steps`, `location`, `note`, `media`), ensure `LandingCmsPage.tsx` renders both the bilingual editor controls and the Live Simulator preview for them.
   2. Every layout in `HeroSlideVisual.tsx` must honor `slide.hasCustomMedia` so uploading a custom photo/graphic replaces hardcoded collage graphics instead of being silently ignored.
 
+---
+
+## Lesson: Uniform CMS Visual Defaults & Non-Destructive VPS Public Data Sync (2026-12-24)
+
+- **Symptoms:**
+  1. Exposing a `Mode Bingkai Visual` (`Cover` vs `Contain`) toggle in `LandingCmsPage` added technical CSS jargon for content editors and risked visual inconsistency across sibling Hero Highlight slides.
+  2. Using `TRUNCATE TABLE ... CASCADE` when pulling non-PII `psychologists` data from VPS wiped the local `users` table (even though `users.psychologist_id` declares `ON DELETE SET NULL`), resetting local developer credentials.
+- **Rules:**
+  1. Prefer a single uniform default framing (`object-cover` for highlight videos across all 5 slide layouts) over per-slide CSS layout toggles unless explicitly requested, and strip retired optional fields inside `decodeHeroExtraPayload` + `normalizeLandingContentMutation` so TypeBox `additionalProperties: false` never rejects historical JSON snapshots.
+  2. When syncing public content tables from VPS (`scripts/sync-vps-public.sh`), always clear target tables using `DELETE FROM` inside a transaction with `SET LOCAL session_replication_role = 'replica'` (never `TRUNCATE ... CASCADE`) so local `users` and `user_refresh_tokens` remain untouched.
+
+

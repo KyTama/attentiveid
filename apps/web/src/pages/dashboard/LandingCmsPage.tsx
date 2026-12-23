@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { motion } from 'framer-motion'
+import { motion, useReducedMotion } from 'framer-motion'
 import {
   ArrowDown,
   ArrowLeft,
@@ -13,6 +13,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  Film,
   Gift,
   GripVertical,
   ImageIcon,
@@ -29,7 +30,14 @@ import {
   UploadCloud,
 } from 'lucide-react'
 import { useAuth } from '../../features/auth/auth-context'
-import { uploadLandingImage } from '../../features/content/service'
+import { uploadLandingHighlightMedia, uploadLandingImage } from '../../features/content/service'
+import {
+  getHighlightVideoSoftWarning,
+  HIGHLIGHT_MEDIA_ACCEPT,
+  probeHighlightMediaDimensions,
+  toCleanLandingMedia,
+  validateHighlightMediaFile,
+} from '../../features/content/highlight-media-upload'
 import {
   buildMergedHeroSlideItems,
   getDefaultHeroSlideItems,
@@ -50,6 +58,7 @@ import { HeroSlidePreview } from './HeroSlidePreview'
 import {
   generateSafeCmsId,
   getLandingContentMutationErrors,
+  isVideoMediaReference,
   normalizeLandingContentMutation,
   HERO_SLIDES_MAX,
   type HeroSlideIcon,
@@ -293,8 +302,17 @@ const extractApiErrorMessage = (data: any, fallback: string): string => {
 }
 const DEFAULT_HERO_SLIDE_COUNT = getDefaultHeroSlideItems().length
 
+const HERO_LAYOUT_MEDIA_HINTS: Record<HeroSlideLayout, string> = {
+  practice: 'Layout Practice: visual tampil penuh di lengkungan kanan; stiker & kartu bawah dapat diatur di daftar elemen.',
+  'pet-garden': 'Layout Pet Garden: visual tampil di kolom kiri kolase (atau melebar penuh jika 2 foto kucing kanan disembunyikan).',
+  big10: 'Layout Big 10: foto/video kustom menggantikan kolase kartu bawaan secara otomatis.',
+  'scientific-brief': 'Layout Scientific Brief: visual tampil di lembar kartu depan (atau memenuhi bingkai penuh jika lembar kiri, lembar kanan & label disembunyikan).',
+  'wisdom-ella': 'Layout Wisdom Ella: visual tampil di lengkungan kanan (atau melebar 100% di desktop jika kartu kutipan & kartu fokus disembunyikan).',
+}
+
 export function LandingCmsPage() {
   const { getAuthHeaders } = useAuth()
+  const shouldReduceMotion = useReducedMotion()
   const [content, setContent] = useState<LandingCmsData>(defaultLandingData)
   const [activeSectionIndex, setActiveSectionIndex] = useState(0)
   const [languageView, setLanguageView] = useState<'both' | 'id' | 'en'>('both')
@@ -538,32 +556,27 @@ export function LandingCmsPage() {
     })
   }
 
-  /** Upload one picture of a slide (a small part or the English photo) and give back how to store it. */
+  /** Upload one picture or video of a slide (a small part or the English visual) and give back how to store it. */
   const uploadHeroPartImage = async (file: File, name: string) => {
-    const bitmap = new Image()
-    const objectUrl = URL.createObjectURL(file)
-    try {
-      await new Promise((resolve, reject) => {
-        bitmap.onload = resolve
-        bitmap.onerror = () => reject(new Error('Gagal memproses file gambar.'))
-        bitmap.src = objectUrl
-      })
-      const res = await uploadLandingImage(
-        file,
-        {
-          sectionKey: 'hero',
-          slug: `hero-slide-${safeHeroSlideIndex + 1}-${name.toLowerCase()}`,
-          altId: `Gambar slide ${safeHeroSlideIndex + 1}`,
-          altEn: `Hero slide ${safeHeroSlideIndex + 1} picture`,
-          width: bitmap.naturalWidth || 1,
-          height: bitmap.naturalHeight || 1,
-        },
-        { headers: getAuthHeaders() }
-      )
-      return res.media
-    } finally {
-      URL.revokeObjectURL(objectUrl)
+    const validated = validateHighlightMediaFile(file)
+    if ('error' in validated) {
+      throw new Error(validated.error)
     }
+    const meta = await probeHighlightMediaDimensions(file, validated.kind, { width: 1280, height: 720 })
+    const res = await uploadLandingHighlightMedia(
+      file,
+      {
+        sectionKey: 'hero',
+        slug: `hero-slide-${safeHeroSlideIndex + 1}-${name.toLowerCase()}`,
+        altId: `${validated.kind === 'video' ? 'Video' : 'Gambar'} slide ${safeHeroSlideIndex + 1}`,
+        altEn: `Hero slide ${safeHeroSlideIndex + 1}${validated.kind === 'video' ? ' video' : ' picture'}`,
+        width: meta.width,
+        height: meta.height,
+        durationSeconds: meta.durationSeconds,
+      },
+      { headers: getAuthHeaders() }
+    )
+    return toCleanLandingMedia(res.media)
   }
 
   const updateHeroSlideVisible = (slideIndex: number, nextVisible: boolean) => {
@@ -1185,14 +1198,9 @@ export function LandingCmsPage() {
     : (sectionImageMeta?.defaultImage || '/media/landing/hero-slide-1.jpg')
 
   const handleSlidePhotoUpload = async (slideIndex: number, file: File) => {
-    if (!file.type.startsWith('image/')) {
-      setUploadError('Hanya file gambar (WebP, PNG, JPG) yang diperbolehkan.')
-      return
-    }
-    const MAX_SIZE = 5 * 1024 * 1024 // 5 MB
-    if (file.size > MAX_SIZE) {
-      const sizeMB = (file.size / (1024 * 1024)).toFixed(2)
-      setUploadError(`Ukuran file (${sizeMB} MB) melebihi batas maksimal 5 MB.`)
+    const check = validateHighlightMediaFile(file)
+    if ('error' in check) {
+      setUploadError(check.error)
       return
     }
 
@@ -1200,65 +1208,63 @@ export function LandingCmsPage() {
     setUploadError(null)
     setUploadSuccess(null)
 
-    const objectUrl = URL.createObjectURL(file)
-    const img = new Image()
-    img.onload = async () => {
-      const width = img.naturalWidth || 1600
-      const height = img.naturalHeight || 901
+    try {
+      const meta = await probeHighlightMediaDimensions(file, check.kind, { width: 1600, height: 901 })
+      const res = await uploadLandingHighlightMedia(
+        file,
+        {
+          sectionKey: 'hero',
+          slug: `hero-slide-${slideIndex + 1}`,
+          altId: `${check.kind === 'video' ? 'Video' : 'Foto'} Slide ${slideIndex + 1}`,
+          altEn: `Hero Slide ${slideIndex + 1}`,
+          width: meta.width,
+          height: meta.height,
+          durationSeconds: meta.durationSeconds,
+        },
+        { headers: getAuthHeaders() }
+      )
+      const cleanMedia = toCleanLandingMedia(res.media)
 
-      try {
-        const res = await uploadLandingImage(
-          file,
-          {
-            sectionKey: 'hero',
-            slug: `hero-slide-${slideIndex + 1}`,
-            altId: `Foto Slide ${slideIndex + 1}`,
-            altEn: `Hero Slide ${slideIndex + 1}`,
-            width,
-            height,
-          },
-          { headers: getAuthHeaders() }
+      setContent((prev) => {
+        if (!prev) return prev
+        const targetSection = prev.sections[activeSectionIndex]
+        if (!targetSection) return prev
+        const slideItems = buildMergedHeroSlideItems(targetSection as any)
+
+        slideItems[slideIndex] = {
+          ...slideItems[slideIndex],
+          media: cleanMedia,
+        }
+
+        const newSections = [...prev.sections]
+        const updatedHero: any = {
+          ...targetSection,
+          slideItems,
+        }
+
+        if (slideIndex === 0) {
+          updatedHero.media = cleanMedia
+          updatedHero.slides = [cleanMedia]
+        }
+
+        newSections[activeSectionIndex] = updatedHero
+        return { ...prev, sections: newSections }
+      })
+      if (check.kind === 'video') {
+        const softTip = getHighlightVideoSoftWarning(file.size)
+        setUploadSuccess(
+          softTip
+            ? `Video untuk Slide #${slideIndex + 1} berhasil diperbarui! ${softTip}`
+            : `Video untuk Slide #${slideIndex + 1} berhasil diperbarui!`
         )
-
-        setContent((prev) => {
-          if (!prev) return prev
-          const targetSection = prev.sections[activeSectionIndex]
-          if (!targetSection) return prev
-          const slideItems = buildMergedHeroSlideItems(targetSection as any)
-
-          slideItems[slideIndex] = {
-            ...slideItems[slideIndex],
-            media: res.media,
-          }
-
-          const newSections = [...prev.sections]
-          const updatedHero: any = {
-            ...targetSection,
-            slideItems,
-          }
-
-          if (slideIndex === 0) {
-            updatedHero.media = res.media
-            updatedHero.slides = [res.media]
-          }
-
-          newSections[activeSectionIndex] = updatedHero
-          return { ...prev, sections: newSections }
-        })
+      } else {
         setUploadSuccess(`Foto untuk Slide #${slideIndex + 1} berhasil diperbarui!`)
-      } catch (err: unknown) {
-        setUploadError(err instanceof Error ? err.message : 'Gagal mengunggah foto slide.')
-      } finally {
-        setUploadingTarget(null)
-        URL.revokeObjectURL(objectUrl)
       }
-    }
-    img.onerror = () => {
-      setUploadError('Gagal memproses file gambar.')
+    } catch (err: unknown) {
+      setUploadError(err instanceof Error ? err.message : 'Gagal mengunggah media slide.')
+    } finally {
       setUploadingTarget(null)
-      URL.revokeObjectURL(objectUrl)
     }
-    img.src = objectUrl
   }
 
   const handleResetSlidePhoto = (slideIndex: number) => {
@@ -1287,7 +1293,7 @@ export function LandingCmsPage() {
 
     newSections[activeSectionIndex] = updatedHero
     setContent({ ...content, sections: newSections })
-    setUploadSuccess(`Foto Slide #${slideIndex + 1} dikembalikan ke default bawaan.`)
+    setUploadSuccess(`Media Slide #${slideIndex + 1} dikembalikan ke default bawaan.`)
   }
 
   const heroCampaigns = getHeroCampaigns()
@@ -1300,6 +1306,8 @@ export function LandingCmsPage() {
     languageView === 'en' ? 'en' : 'id'
   )
   const activeSimSlide = simulatorSlides[safeHeroSlideIndex] || simulatorSlides[0]
+  const activeHeroLayout = activeHeroSlideItem.layout || 'practice'
+  const hasCustomSlideMedia = Boolean(activeHeroSlideItem.media || (safeHeroSlideIndex === 0 && activeSection.media))
 
   return (
     <div className="space-y-6 max-w-6xl relative pb-12">
@@ -1631,7 +1639,8 @@ export function LandingCmsPage() {
                             : 'bg-white/5 text-slate-400 line-through hover:bg-white/15'
                         }`}
                       >
-                        <span>0{sIdx + 1}</span>
+                        {simSlide.isVideo && <Film className="size-3 shrink-0" aria-hidden="true" />}
+                        <span>{String(sIdx + 1).padStart(2, '0')}</span>
                         <span className="hidden xl:inline">{simSlide.tabLabel}</span>
                       </button>
                     ))}
@@ -1657,7 +1666,7 @@ export function LandingCmsPage() {
                   </div>
 
                   {/* Simulator 5-Tab Progress Strip */}
-                  <div className="mt-3 grid grid-cols-5 gap-2.5 pt-1">
+                  <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 pt-1">
                     {simulatorSlides.map((simSlide, sIdx) => (
                       <button
                         key={simSlide.id}
@@ -1952,6 +1961,9 @@ export function LandingCmsPage() {
                           slideItem.tabLabel?.[languageView === 'en' ? 'en' : 'id'] ||
                           slideItem.tag?.[languageView === 'en' ? 'en' : 'id'] ||
                           `Slide ${slideIdx + 1}`
+                        const hasVideoMedia =
+                          isVideoMediaReference(slideItem.media?.reference) ||
+                          isVideoMediaReference(slideItem.mediaEn?.reference)
 
                         return (
                           <button
@@ -2001,6 +2013,7 @@ export function LandingCmsPage() {
                               <span className="inline-flex items-center gap-1">
                                 <GripVertical className="size-3 opacity-60" aria-hidden="true" />
                                 <span>{String(slideIdx + 1).padStart(2, '0')}</span>
+                                {hasVideoMedia && <Film className="size-3 shrink-0" aria-hidden="true" />}
                               </span>
                               <span
                                 className={`inline-block size-1.5 rounded-full ${
@@ -2084,12 +2097,24 @@ export function LandingCmsPage() {
                       </div>
                     </div>
 
-                    {/* Photo Manager Card */}
+                    {/* Photo & Video Manager Card */}
                     <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                          <Camera className="size-4 text-navy-700" />
-                          <span>Foto Utama Slide {safeHeroSlideIndex + 1}</span>
+                          {activeSimSlide?.isVideo || isVideoMediaReference(activeSimSlide?.imageSrc) ? (
+                            <>
+                              <Film className="size-4 text-navy-700" />
+                              <span>Foto / Video Utama Slide {safeHeroSlideIndex + 1}</span>
+                              <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider bg-navy-700 text-white rounded">
+                                VIDEO
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <Camera className="size-4 text-navy-700" />
+                              <span>Foto / Video Utama Slide {safeHeroSlideIndex + 1}</span>
+                            </>
+                          )}
                         </span>
                         <span className="text-[10px] font-semibold text-navy-800 bg-gold-50 px-2 py-0.5 rounded border border-gold-200">
                           {HERO_SLIDE_LAYOUT_LABELS[activeHeroSlideItem.layout || 'practice']}
@@ -2099,11 +2124,33 @@ export function LandingCmsPage() {
                       <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
                         <div className="sm:col-span-4">
                           <div className="relative aspect-[16/10] w-full rounded-lg overflow-hidden bg-slate-200 border border-slate-300 shadow-2xs">
-                            <img
-                              src={activeSimSlide?.imageSrc || '/media/landing/hero-slide-1.jpg'}
-                              alt={`Slide ${safeHeroSlideIndex + 1} Preview`}
-                              className="w-full h-full object-cover"
-                            />
+                            {activeSimSlide?.isVideo || isVideoMediaReference(activeSimSlide?.imageSrc) ? (
+                              <>
+                                <video
+                                  src={activeSimSlide?.imageSrc}
+                                  width={activeSimSlide?.imageWidth || 1280}
+                                  height={activeSimSlide?.imageHeight || 720}
+                                  muted
+                                  loop
+                                  playsInline
+                                  autoPlay={!shouldReduceMotion}
+                                  preload="metadata"
+                                  aria-label={`Slide ${safeHeroSlideIndex + 1} Video Preview`}
+                                  className="w-full h-full object-cover"
+                                />
+                                <span className="pointer-events-none absolute top-1.5 left-1.5 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider bg-[#14284B]/85 text-[#fff] rounded">
+                                  VIDEO
+                                </span>
+                              </>
+                            ) : (
+                              <img
+                                src={activeSimSlide?.imageSrc || '/media/landing/hero-slide-1.jpg'}
+                                alt={`Slide ${safeHeroSlideIndex + 1} Preview`}
+                                width={activeSimSlide?.imageWidth || 1600}
+                                height={activeSimSlide?.imageHeight || 1000}
+                                className="w-full h-full object-cover"
+                              />
+                            )}
                           </div>
                         </div>
 
@@ -2111,7 +2158,7 @@ export function LandingCmsPage() {
                           <input
                             id={`hero-slide-${safeHeroSlideIndex}-input`}
                             type="file"
-                            accept="image/webp,image/png,image/jpeg"
+                            accept={HIGHLIGHT_MEDIA_ACCEPT}
                             className="hidden"
                             onChange={(e) => {
                               const file = e.target.files?.[0]
@@ -2134,31 +2181,35 @@ export function LandingCmsPage() {
                               {uploadingTarget === `hero-slide-${safeHeroSlideIndex}` ? (
                                 <>
                                   <Loader2 className="size-3.5 animate-spin" />
-                                  <span>Mengunggah Foto...</span>
+                                  <span>Mengunggah Media...</span>
                                 </>
                               ) : (
                                 <>
                                   <UploadCloud className="size-3.5" />
-                                  <span>Unggah Foto Pengganti</span>
+                                  <span>Unggah Foto / Video</span>
                                 </>
                               )}
                             </label>
 
-                            {(activeHeroSlideItem.media || (safeHeroSlideIndex === 0 && activeSection.media)) && (
+                            {hasCustomSlideMedia && (
                               <button
                                 type="button"
                                 onClick={() => handleResetSlidePhoto(safeHeroSlideIndex)}
                                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 transition-colors cursor-pointer"
-                                title="Kembalikan ke foto bawaan preset v3"
+                                title="Kembalikan ke visual bawaan preset v3"
                               >
                                 <RotateCcw className="size-3.5 text-slate-400" />
-                                <span>Reset ke Foto Bawaan</span>
+                                <span>Reset ke Visual Bawaan</span>
                               </button>
                             )}
                           </div>
 
+                          <p className="text-[11px] text-slate-600">
+                            {HERO_LAYOUT_MEDIA_HINTS[activeHeroLayout]}
+                          </p>
+
                           <p className="text-[10px] text-slate-400">
-                            Format: WebP, PNG, JPG (Maks 5 MB) • Rasio disarankan 4:3 atau 16:10
+                            Gambar: WebP, PNG, JPG (maks 5 MB) • Video pendek: MP4, WebM (maks 16 MB, maks 30 detik, ideal &lt; 10 MB) • Rasio 4:3 atau 16:10
                           </p>
                         </div>
                       </div>

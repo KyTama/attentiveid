@@ -128,3 +128,70 @@ export const uploadLandingImage = async (
 
   return response.json()
 }
+
+export const uploadLandingHighlightMedia = async (
+  file: File,
+  metadata?: {
+    sectionKey?: string
+    itemPosition?: number
+    slug?: string
+    name?: string
+    altId?: string
+    altEn?: string
+    width?: number
+    height?: number
+    durationSeconds?: number
+  },
+  options?: { headers?: Record<string, string> }
+): Promise<{
+  status: string
+  message: string
+  media: {
+    id: string
+    reference: string
+    width: number
+    height: number
+    mimeType?: string
+    kind?: 'image' | 'video'
+    alt: { id: string; en: string }
+  }
+}> => {
+  const formData = new FormData()
+  formData.append('file', file)
+  if (metadata?.sectionKey) formData.append('sectionKey', metadata.sectionKey)
+  if (metadata?.itemPosition !== undefined && metadata?.itemPosition !== null) {
+    formData.append('itemPosition', String(metadata.itemPosition))
+  }
+  if (metadata?.slug) formData.append('slug', metadata.slug)
+  if (metadata?.name) formData.append('name', metadata.name)
+  if (metadata?.altId) formData.append('altId', metadata.altId)
+  if (metadata?.altEn) formData.append('altEn', metadata.altEn)
+  if (metadata?.width) formData.append('width', String(metadata.width))
+  if (metadata?.height) formData.append('height', String(metadata.height))
+  if (
+    typeof metadata?.durationSeconds === 'number' &&
+    Number.isFinite(metadata.durationSeconds) &&
+    metadata.durationSeconds > 0
+  ) {
+    formData.append('durationSeconds', String(metadata.durationSeconds))
+  }
+
+  const baseUrl = import.meta.env.VITE_API_URL || (typeof window !== 'undefined' ? window.location.origin : '')
+  const customHeaders = options?.headers || {}
+  const headers: Record<string, string> = { ...customHeaders }
+  delete headers['Content-Type']
+
+  const response = await fetch(`${baseUrl}/api/admin/landing/upload-highlight-media`, {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: formData,
+  })
+
+  if (!response.ok) {
+    const errorJson = (await response.json().catch(() => ({}))) as { message?: string }
+    throw new Error(errorJson?.message || `Gagal mengunggah media highlight (${response.status})`)
+  }
+
+  return response.json()
+}

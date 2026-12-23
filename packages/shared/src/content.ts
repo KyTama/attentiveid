@@ -29,6 +29,28 @@ export const PSYCHOLOGIST_LIFECYCLE_STATES = ['draft', 'active', 'inactive', 'ar
 export const ARTICLE_LIFECYCLE_STATES = ['draft', 'published', 'unpublished', 'archived'] as const
 export const ARTICLE_REVISION_STATES = ['draft', 'inReview', 'approved', 'rejected'] as const
 export const MEDIA_LIFECYCLE_STATES = ['active', 'orphaned', 'deleted'] as const
+export const LANDING_IMAGE_MAX_BYTES = 5 * 1024 * 1024
+export const HIGHLIGHT_VIDEO_MAX_BYTES = 16 * 1024 * 1024
+export const HIGHLIGHT_VIDEO_SOFT_WARN_BYTES = 10 * 1024 * 1024
+export const HIGHLIGHT_VIDEO_MAX_DURATION_SECONDS = 30
+export const HIGHLIGHT_ALLOWED_IMAGE_MIMES = ['image/webp', 'image/png', 'image/jpeg'] as const
+export const HIGHLIGHT_ALLOWED_VIDEO_MIMES = ['video/mp4', 'video/webm'] as const
+
+export const isVideoMediaReference = (reference?: string | null): boolean => {
+  if (!reference || typeof reference !== 'string') return false
+  return /\.(mp4|webm)(?:[?#].*)?$/i.test(reference.trim())
+}
+
+export const inferMediaMimeType = (
+  reference?: string | null,
+): 'video/mp4' | 'video/webm' | 'image/png' | 'image/jpeg' | 'image/webp' => {
+  const clean = (reference ?? '').trim().split(/[?#]/)[0]?.toLowerCase() ?? ''
+  if (clean.endsWith('.mp4')) return 'video/mp4'
+  if (clean.endsWith('.webm')) return 'video/webm'
+  if (clean.endsWith('.png')) return 'image/png'
+  if (clean.endsWith('.jpg') || clean.endsWith('.jpeg')) return 'image/jpeg'
+  return 'image/webp'
+}
 export const PSYCHOLOGIST_SUPPORT_AREAS = ['adultClinical', 'childAdolescent', 'educational', 'psychologyScientist'] as const
 export const PSYCHOLOGIST_TIERS = ['principal', 'senior', 'senior_mid', 'mid', 'consultant'] as const
 export type PsychologistTier = typeof PSYCHOLOGIST_TIERS[number]
