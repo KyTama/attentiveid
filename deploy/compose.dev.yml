@@ -1,0 +1,166 @@
+name: ${COMPOSE_PROJECT_NAME:-attentive-dev}
+
+services:
+  web:
+    image: ${WEB_IMAGE:-ghcr.io/kytama/attentiveid-web:dev}
+    restart: "no"
+    mem_limit: 64m
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /config:size=16m,uid=10001,gid=10001,mode=0700
+      - /data:size=16m,uid=10001,gid=10001,mode=0700
+    volumes:
+      - attentive_dev_media:/srv/media:ro
+    healthcheck:
+      test: [CMD, wget, --quiet, --tries=1, --spider, http://127.0.0.1:8080/healthz]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: local
+      options:
+        max-size: 5m
+        max-file: "2"
+    networks:
+      ingress:
+        aliases:
+          - attentive-dev-web
+
+  api:
+    image: ${API_IMAGE:-ghcr.io/kytama/attentiveid-api:dev}
+    command: ["bun", "--smol", "run", "dist/index.js"]
+    restart: "no"
+    mem_limit: 384m
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=64m,uid=1000,gid=1000,mode=0700
+    volumes:
+      - attentive_dev_media:/app/apps/api/uploads/media
+    env_file:
+      - ${HOST_SECRET_FILE:-/opt/attentive-dev/.env.secret}
+    environment:
+      FRONTEND_URL: ${FRONTEND_URL:-https://dev.enialslab.duckdns.org}
+      PORT: "3000"
+      MEDIA_DIR: "/app/apps/api/uploads/media"
+      MIGRATIONS_DIR: "/app/apps/api/drizzle"
+      # Explicitly disable all external side effects in dev (SMTP, Google APIs, n8n, tracking).
+      SMTP_HOST: ""
+      SMTP_PORT: ""
+      SMTP_USER: ""
+      SMTP_PASS: ""
+      SMTP_FROM: ""
+      SMTP_FROM_NAME: ""
+      SMTP_REPLY_TO: ""
+      EMAIL_BULK_ENABLED: ""
+      EMAIL_BULK_REPLY_TO: ""
+      GOOGLE_CLIENT_ID: ""
+      GOOGLE_CLIENT_SECRET: ""
+      GOOGLE_REFRESH_TOKEN: ""
+      GOOGLE_SHEET_ID: ""
+      GOOGLE_SHEET_NAME: ""
+      GOOGLE_DRIVE_REFRESH_TOKEN: ""
+      GMAIL_READ_REFRESH_TOKEN: ""
+      GOOGLE_DRIVE_ROOT_FOLDER_NAME: ""
+      GOOGLE_DRIVE_ROOT_FOLDER_ID: ""
+      FREE_SESSION_SHEET_ID: ""
+      FREE_SESSION_SHEET_NAME: ""
+      ASSESSMENTS_ALERT_EMAIL: ""
+      ASSESSMENTS_SHEET_ID: ""
+      ASSESSMENTS_MHCU_SHEET_NAME: ""
+      BOOKING_NOTIFY_EMAIL: ""
+      N8N_BOOKING_WEBHOOK_URL: ""
+      N8N_WEBHOOK_SECRET: ""
+      TEST_TRACKING_KEY: ""
+    healthcheck:
+      test: [CMD, bun, -e, "const response = await fetch('http://127.0.0.1:3000/ready'); if (!response.ok) process.exit(1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: local
+      options:
+        max-size: 5m
+        max-file: "2"
+    networks:
+      ingress:
+        aliases:
+          - attentive-dev-api
+      postgres: {}
+
+  migrate:
+    profiles:
+      - maintenance
+    image: ${API_IMAGE:-ghcr.io/kytama/attentiveid-api:dev}
+    restart: "no"
+    mem_limit: 256m
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=16m,uid=1000,gid=1000,mode=0700
+    env_file:
+      - ${HOST_SECRET_FILE:-/opt/attentive-dev/.env.secret}
+    command: ["bun", "run", "dist/migrate.js"]
+    networks:
+      postgres: {}
+
+  seed-landing:
+    profiles:
+      - maintenance
+    image: ${API_IMAGE:-ghcr.io/kytama/attentiveid-api:dev}
+    restart: "no"
+    mem_limit: 256m
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=16m,uid=1000,gid=1000,mode=0700
+    env_file:
+      - ${HOST_SECRET_FILE:-/opt/attentive-dev/.env.secret}
+    command: ["bun", "run", "dist/seed-landing.js"]
+    networks:
+      postgres: {}
+
+  seed-psychologists:
+    profiles:
+      - maintenance
+    image: ${API_IMAGE:-ghcr.io/kytama/attentiveid-api:dev}
+    restart: "no"
+    mem_limit: 256m
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=16m,uid=1000,gid=1000,mode=0700
+    env_file:
+      - ${HOST_SECRET_FILE:-/opt/attentive-dev/.env.secret}
+    command: ["bun", "run", "dist/seed-psychologists.js"]
+    networks:
+      postgres: {}
+
+networks:
+  ingress:
+    name: ${INGRESS_NETWORK:-caddy-proxy}
+    external: true
+  postgres:
+    name: ${POSTGRES_NETWORK:-postgres-shared}
+    external: true
+
+volumes:
+  attentive_dev_media:
