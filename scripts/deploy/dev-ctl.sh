@@ -88,13 +88,15 @@ wait_public_health() {
     local url="https://${DEV_DOMAIN}/api/health"
     local attempts=25
     for ((i = 1; i <= attempts; i++)); do
-        if curl --fail --silent --max-time 5 "$url" >/dev/null 2>&1; then
-            printf 'Public healthcheck OK: %s\n' "$url"
+        local code
+        code="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 5 "$url" || true)"
+        if [[ "$code" == "200" || "$code" == "401" ]]; then
+            printf 'Public edge check OK: %s (HTTP %s)\n' "$url" "$code"
             return 0
         fi
         sleep 2
     done
-    printf 'Warning: public healthcheck did not succeed within %ss (%s)\n' "$((attempts * 2))" "$url" >&2
+    printf 'Warning: public edge check did not succeed within %ss (%s)\n' "$((attempts * 2))" "$url" >&2
     return 1
 }
 
@@ -328,6 +330,85 @@ cmd_sync_staging() {
     printf 'Non-PII sync complete. PII/user/booking tables in %s were NOT touched.\n' "$DEV_DB"
 }
 
+cmd_set_basic_auth() {
+    local username="${1:-}"
+    if [[ -z "$username" ]]; then
+        printf 'Usage: %s set-basic-auth <username>\n' "$0" >&2
+        exit 1
+    fi
+    if [[ ! "$username" =~ ^[a-zA-Z0-9._-]+$ ]]; then
+        printf 'Username must contain only letters, digits, dot, underscore, or hyphen.\n' >&2
+        exit 1
+    fi
+    local caddyfile="${CADDYFILE_PATH:-/root/stacks/caddy/Caddyfile}"
+    local caddy_container="${CADDY_CONTAINER:-caddy}"
+    local password=''
+    local confirm=''
+    read -r -s -p "New Basic Auth password for ${username} (min 12 chars): " password
+    printf '\n'
+    read -r -s -p "Confirm password: " confirm
+    printf '\n'
+    if [[ "$password" != "$confirm" ]]; then
+        printf 'Passwords do not match.\n' >&2
+        exit 1
+    fi
+    if [[ "${#password}" -lt 12 ]]; then
+        printf 'Password must be at least 12 characters.\n' >&2
+        exit 1
+    fi
+
+    local hash
+    hash="$(printf '%s\n%s\n' "$password" "$password" | docker exec -i "$caddy_container" caddy hash-password --algorithm bcrypt --bcrypt-cost 12 | tail -n 1 | tr -d '[:space:]')"
+    unset password confirm
+    [[ "$hash" == \$2* ]] || { printf 'Failed to generate bcrypt hash via caddy.\n' >&2; exit 1; }
+
+    local hash_file
+    hash_file="$(umask 077 && mktemp)"
+    printf '%s' "$hash" >"$hash_file"
+    unset hash
+
+    sudo -n bash -se "$caddyfile" "$caddy_container" "$username" "$hash_file" <<'REMOTE_CADDY'
+set -euo pipefail
+CADDYFILE="$1"
+CADDY_CONTAINER="$2"
+USER_NAME="$3"
+HASH_FILE="$4"
+PASS_HASH="$(cat "$HASH_FILE")"
+rm -f "$HASH_FILE"
+
+grep -q '# BEGIN ATTENTIVE_DEV_BASIC_AUTH' "$CADDYFILE" || {
+    printf 'Missing ATTENTIVE_DEV_BASIC_AUTH marker in %s\n' "$CADDYFILE" >&2
+    exit 1
+}
+
+TMP_FILE="$(mktemp)"
+trap 'rm -f "$TMP_FILE"' EXIT
+
+awk -v user="$USER_NAME" -v hash="$PASS_HASH" '
+    /# BEGIN ATTENTIVE_DEV_BASIC_AUTH/ {
+        print
+        printf "\t\t\t%s %s\n", user, hash
+        in_block = 1
+        next
+    }
+    /# END ATTENTIVE_DEV_BASIC_AUTH/ {
+        in_block = 0
+        print
+        next
+    }
+    !in_block { print }
+' "$CADDYFILE" > "$TMP_FILE"
+
+docker exec -i "$CADDY_CONTAINER" caddy validate --adapter caddyfile --config - < "$TMP_FILE" >/dev/null
+# Write in-place to preserve host inode and sync into running container inode (zero downtime).
+cat "$TMP_FILE" > "$CADDYFILE"
+docker exec -i "$CADDY_CONTAINER" sh -c 'cat > /etc/caddy/Caddyfile' < "$CADDYFILE"
+docker exec "$CADDY_CONTAINER" caddy reload --config /etc/caddy/Caddyfile >/dev/null
+REMOTE_CADDY
+    rm -f "$hash_file"
+    printf 'Basic Auth updated for https://%s (username: %s).\n' "$DEV_DOMAIN" "$username"
+}
+
 cmd_logs() {
     local tag
     tag="$(current_tag)"
@@ -347,6 +428,7 @@ Commands:
   migrate                          Run Drizzle migrations on attentive_dev
   seed                             Run seed-landing & seed-psychologists on attentive_dev
   create-admin <email> [name]      Create/reset a superadmin login in attentive_dev (interactive password prompt)
+  set-basic-auth <username>        Set/rotate Caddy HTTP Basic Auth credentials for dev domain (interactive prompt)
   sync-staging                     Clone non-PII CMS/public tables + media (read-only) from staging into dev
   logs [service]                   Follow container logs (web | api)
 EOF
@@ -363,6 +445,7 @@ case "$subcommand" in
     migrate) cmd_migrate "$@" ;;
     seed) cmd_seed "$@" ;;
     create-admin) cmd_create_admin "$@" ;;
+    set-basic-auth) cmd_set_basic_auth "$@" ;;
     sync-staging) cmd_sync_staging "$@" ;;
     logs) cmd_logs "$@" ;;
     help|-h|--help) cmd_help ;;
