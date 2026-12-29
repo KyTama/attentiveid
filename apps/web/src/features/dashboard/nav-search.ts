@@ -21,6 +21,7 @@ export const NAV_KEYWORDS: Record<string, string> = {
   '/dashboard/articles': 'articles publications writing journal publish draft artikel publikasi tulisan jurnal tulis terbit draft',
   '/dashboard/sci-brief': 'sci brief research monthly summary pdf document release sci brief riset ringkasan bulanan pdf dokumen rilis',
   '/dashboard/measures': 'measure scale request download approve reject watermark research alat ukur skala kontrol diri permintaan unduh setujui tolak tanda air riset',
+  '/dashboard/publications': 'publications research articles journal doi google scholar researcher sync citation abstract publikasi ilmiah artikel jurnal peneliti sinkron sitasi abstrak',
   '/dashboard/laboratory': 'laboratory lab research projects ideas board moderation approve support donate collaborate laboratorium riset proyek ide papan moderasi setujui dukungan donasi kolaborasi pesan',
   '/dashboard/bookings': 'reservation booking schedule appointments clients queue consultation slot reservasi booking jadwal pemesanan klien antrean konsultasi slot',
   '/dashboard/users': 'staff accounts users roles admin password management staff akun pengguna peran admin password manajemen user',

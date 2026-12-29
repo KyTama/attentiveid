@@ -302,6 +302,20 @@
       "when": 1797100000000,
       "tag": "0042_measure_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797200000000,
+      "tag": "0043_research_publications",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797200100000,
+      "tag": "0044_research_publications_seed",
+      "breakpoints": true
     }
   ]
 }

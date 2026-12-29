@@ -2,6 +2,7 @@ export interface SitemapSource {
   psychologistSlugs: string[]
   articleSlugs: string[]
   sciBriefSlugs: string[]
+  publicationSlugs?: string[]
 }
 
 interface SitemapEntry {
@@ -28,6 +29,7 @@ export const buildSitemapXml = (origin: string, source: SitemapSource): string =
     ...source.psychologistSlugs.map((slug) => ({ path: `/psychologists/${slug}`, changefreq: 'weekly' as const, priority: '0.8' })),
     ...source.articleSlugs.map((slug) => ({ path: `/articles/${slug}`, changefreq: 'monthly' as const, priority: '0.6' })),
     ...source.sciBriefSlugs.map((slug) => ({ path: `/sci-brief/${slug}`, changefreq: 'monthly' as const, priority: '0.6' })),
+    ...(source.publicationSlugs ?? []).map((slug) => ({ path: `/laboratory/publications/${slug}`, changefreq: 'monthly' as const, priority: '0.6' })),
   ]
   const urls = entries
     .map((entry) => `  <url>\n    <loc>${escapeXml(base + entry.path)}</loc>\n    <changefreq>${entry.changefreq}</changefreq>\n    <priority>${entry.priority}</priority>\n  </url>`)

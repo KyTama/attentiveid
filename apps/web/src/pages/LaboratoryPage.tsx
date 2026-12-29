@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom'
 import { LAB_IDEA_MAX, LAB_IDEA_MIN, MEASURES, type LabMessageKind, type LabProject } from '@attentiveid/shared'
 import { SiteFooter } from '@/components/landing/SiteFooter'
 import { SiteHeader } from '@/components/landing/SiteHeader'
+import { PublicationList } from '@/features/publications/PublicationList'
 
 interface Idea { id: string; text: string; votes: number; voted: boolean }
 
@@ -107,10 +108,10 @@ export function LaboratoryPage() {
   return (
     <div className="min-h-screen bg-[#fbf8f2] text-secondary">
       <SiteHeader />
+      <div className="bg-white pb-6"><PublicationList locale={locale} /></div>
       <main className="mx-auto max-w-5xl space-y-12 px-5 py-10 [overflow-wrap:anywhere]">
         <header className="text-center">
-          <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#946a22]">{t('Riset kami', 'Our science')}</p>
-          <h1 className="mt-2 text-3xl font-bold tracking-tight outline-none sm:text-4xl" data-route-heading tabIndex={-1}>{t('Laboratorium', 'Laboratory')}</h1>
+          <h2 className="text-2xl font-bold tracking-tight">{t('Laboratorium', 'Laboratory')}</h2>
           <p className="mx-auto mt-3 max-w-2xl text-sm leading-6 text-secondary/80">{t('Riset yang sedang disiapkan tim sains Attentive. Kamu bisa ikut mendukung, berkolaborasi, atau mengusulkan ide.', 'Research the Attentive science team is preparing. You can support it, collaborate, or suggest ideas.')}</p>
         </header>
 
