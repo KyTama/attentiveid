@@ -3,6 +3,7 @@ import { Elysia, t } from 'elysia';
 import { scoreMhcu, validateGscSubmission, validateMhcuSubmission } from '@attentiveid/shared';
 import { createRoleGuardPlugin } from '../security/role-guard';
 import { isOwnerUser } from '../security/owner';
+import { customMayAccessForm, isCustomRequest } from '../security/custom-access';
 import type { AuthTokenService, AuthUserRepository } from './auth';
 import { InviteUnavailableError, type AssessmentRow, type AssessmentsRepository, type AssessmentStatus } from '../repositories/assessments.repository';
 import { INVITE_TOKEN } from '../repositories/mhcu-invites.repository';
@@ -21,6 +22,7 @@ import { INTERNAL_FOLDER, type DriveReports, type ReportFile } from '../services
 import { loadReportAssets, makeStandaloneReport } from '../services/mhcu-report-file';
 import type { MhcuOpsRepository } from '../repositories/mhcu-ops.repository';
 import type { MhcuSettings } from '../services/mhcu-settings';
+import { generatorData } from '../services/mhcu-generator-data';
 
 export interface AssessmentsRateLimit {
     max: number;
@@ -187,7 +189,14 @@ export const createAssessmentsRoutes = (dependencies: AssessmentsRoutesDependenc
     const isAdminRole = (user: any): boolean => user?.role === 'admin' || user?.role === 'superadmin';
     /** Admins see everything; a psychologist sees only the Mental Health Check-Ups assigned to them. */
     const canAccess = (user: any, row: { instrument: string; psychologistId: string | null }): boolean =>
-        isAdminRole(user) || row.instrument !== 'mhcu' || (!!user?.psychologistId && row.psychologistId === user.psychologistId);
+        customMayAccessForm(user, row.instrument) &&
+        (isAdminRole(user) || row.instrument !== 'mhcu' || (!!user?.psychologistId && row.psychologistId === user.psychologistId));
+    /** Routes that change a result without reading it first: a custom account still needs the box of that result's form. */
+    const mayChange = async (user: any, id: string): Promise<boolean> => {
+        if (!isCustomRequest(user)) return true;
+        const row = await repository.get(id);
+        return Boolean(row) && customMayAccessForm(user, row!.instrument);
+    };
     /** undefined = no limit (admin); null = nothing visible (a psychologist profile that is not linked); else the psychologist's id. */
     const ownScope = (user: any): string | null | undefined => (isAdminRole(user) ? undefined : user?.psychologistId ?? null);
 
@@ -638,6 +647,10 @@ export const createAssessmentsRoutes = (dependencies: AssessmentsRoutesDependenc
                     set.status = 400;
                     return { status: 'error', message: 'Psikolog tidak ditemukan.' };
                 }
+                if (!(await mayChange(currentUser, params.id))) {
+                    set.status = 404;
+                    return { status: 'notFound', message: 'Data tidak ditemukan.' };
+                }
                 const row = await repository.assign(params.id, psychologistId);
                 if (!row) {
                     set.status = 404;
@@ -709,6 +722,10 @@ export const createAssessmentsRoutes = (dependencies: AssessmentsRoutesDependenc
                 return { status: 'error', message: 'Data pembayaran tidak valid.' };
             }
             try {
+                if (!(await mayChange(currentUser, params.id))) {
+                    set.status = 404;
+                    return { status: 'notFound', message: 'Data tidak ditemukan.' };
+                }
                 const row = await repository.setPayment(params.id, { status, package: packageName, amount, ref });
                 if (!row) {
                     set.status = 404;
@@ -735,6 +752,10 @@ export const createAssessmentsRoutes = (dependencies: AssessmentsRoutesDependenc
                 return { status: 'error', message: 'Harga tidak valid.' };
             }
             try {
+                if (!(await mayChange(currentUser, params.id))) {
+                    set.status = 404;
+                    return { status: 'notFound', message: 'Data tidak ditemukan.' };
+                }
                 const result = await repository.setPrice(params.id, price);
                 if (result.status === 'notFound') {
                     set.status = 404;
@@ -755,6 +776,32 @@ export const createAssessmentsRoutes = (dependencies: AssessmentsRoutesDependenc
             requireRole: ['admin'],
             body: t.Any(),
             detail: { tags: ['Assessments'], summary: "Set the psychologist's report price for a 'lanjutan' check-up (admin)" }
+        })
+        // The report generator page: the client's saved result by code, in the shape the generator reads. Staff only.
+        .get('/api/admin/assessments/by-code/:code/generator', async ({ params, set, currentUser }: any) => {
+            const code = String(params.code ?? '').trim().toUpperCase();
+            if (!/^AT-MHCU-\d{4}-\d{3,}$/.test(code)) {
+                set.status = 404;
+                return { status: 'notFound', message: 'Kode tidak ditemukan.' };
+            }
+            try {
+                const row = await repository.getByCode(code);
+                if (!row || row.instrument !== 'mhcu' || !canAccess(currentUser, row)) {
+                    set.status = 404;
+                    return { status: 'notFound', message: 'Kode tidak ditemukan.' };
+                }
+                await auditSafely({ actor: currentUser?.id ?? null, action: 'psychologist_report', submissionId: row.id, detail: 'generator' });
+                set.headers['cache-control'] = 'no-store';
+                const settings = dependencies.settings ? await dependencies.settings.get() : null;
+                return { status: 'success', data: generatorData(row), defaultPsychologistId: settings?.reportPsychologistId ?? '' };
+            } catch (error) {
+                logFailure('generator', error);
+                set.status = 503;
+                return { status: 'error', message: 'Data belum bisa dimuat.' };
+            }
+        }, {
+            requireRole: ['admin', 'psychologist'],
+            detail: { tags: ['Assessments'], summary: 'The saved result of one client for the report generator (staff)' }
         })
         .get('/api/admin/assessments/:id/report/:kind', async ({ params, query, set, currentUser }: any) => {
             if (!UUID.test(params.id) || (params.kind !== 'client' && params.kind !== 'psychologist')) {

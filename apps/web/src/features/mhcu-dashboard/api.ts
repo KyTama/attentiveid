@@ -195,6 +195,8 @@ export interface MhcuSettings {
   alertEmail: string
   autoAssign: boolean
   autoSend: boolean
+  /** The psychologist the report generator starts with when nobody is picked; empty or missing = none. */
+  reportPsychologistId?: string
 }
 
 export const getSettings = async (): Promise<MhcuSettings> =>

@@ -1,3 +1,4 @@
+import { hasAccess } from '@attentiveid/shared'
 import React, { useEffect, useState, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useAuth } from '../../features/auth/auth-context'
@@ -23,7 +24,8 @@ export interface ArticleCmsItem {
 
 export function ArticlesCmsPage() {
   const { user, getAuthHeaders } = useAuth()
-  const isAdmin = user?.role === 'admin' || user?.role === 'superadmin'
+  // A custom account with "update" on articles works like an admin here; the server checks each action again.
+  const isAdmin = user?.role === 'admin' || user?.role === 'superadmin' || (user?.role === 'custom' && hasAccess(user.permissions, 'articles', 'U'))
 
   const [articles, setArticles] = useState<ArticleCmsItem[]>([])
   const [psychologists, setPsychologists] = useState<Array<{ id: string; name: string }>>([])

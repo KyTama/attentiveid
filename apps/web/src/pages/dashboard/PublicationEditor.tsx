@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { EMPTY_PUBLICATION, parseApaCitation, readPublication, type ArticlePublication } from '@attentiveid/shared'
+import { ENGLISH_MESSAGE } from '@/features/articles/server-messages'
 import { useAuth } from '@/features/auth/auth-context'
 import { useTx } from '@/features/i18n/use-tx'
 
@@ -19,7 +20,7 @@ export function PublicationEditor({ articleId }: { articleId: string }) {
   const call = useCallback(async (path: string, init: RequestInit = {}) => {
     const response = await fetch(path, { ...init, headers: { ...getAuthHeaders(), ...(init.body ? { 'Content-Type': 'application/json' } : {}) } })
     const json = await response.json().catch(() => ({}))
-    if (!response.ok) throw new Error(json?.message || `${tx('Permintaan gagal', 'Request failed')} (${response.status})`)
+    if (!response.ok) throw new Error((json?.message && tx(json.message, ENGLISH_MESSAGE[json.message] ?? json.message)) || `${tx('Permintaan gagal', 'Request failed')} (${response.status})`)
     return json
   }, [getAuthHeaders, tx])
 

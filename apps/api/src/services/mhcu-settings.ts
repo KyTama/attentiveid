@@ -16,6 +16,8 @@ export interface MhcuSettings {
     autoAssign: boolean
     /** Release the full report by itself once the payment is confirmed, a psychologist is assigned and the note is final. */
     autoSend: boolean
+    /** The psychologist the report generator starts with when nobody is picked (a row of the public psychologists table); empty = none. */
+    reportPsychologistId?: string
 }
 
 export const SETTINGS_KEY = 'mhcuSettings'
@@ -57,6 +59,8 @@ export const validateSettings = (body: unknown): SettingsResult => {
     if (!Number.isInteger(input.alertLevel) || input.alertLevel < 1 || input.alertLevel > 5) return { ok: false, error: 'Level peringatan harus 1 sampai 5.' }
     if (typeof input.alertEmail !== 'string' || !EMAIL.test(input.alertEmail.trim())) return { ok: false, error: 'Alamat e-mail peringatan tidak valid.' }
     if (typeof input.autoAssign !== 'boolean' || typeof input.autoSend !== 'boolean') return { ok: false, error: 'Pengaturan otomatis tidak valid.' }
+    const reportPsychologistId = input.reportPsychologistId ?? ''
+    if (typeof reportPsychologistId !== 'string' || !(reportPsychologistId === '' || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(reportPsychologistId))) return { ok: false, error: 'Psikolog bawaan laporan tidak valid.' }
     return {
         ok: true,
         value: {
@@ -68,7 +72,8 @@ export const validateSettings = (body: unknown): SettingsResult => {
             alertLevel: input.alertLevel,
             alertEmail: input.alertEmail.trim(),
             autoAssign: input.autoAssign,
-            autoSend: input.autoSend
+            autoSend: input.autoSend,
+            ...(reportPsychologistId ? { reportPsychologistId } : {})
         }
     }
 }

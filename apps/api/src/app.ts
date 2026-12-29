@@ -6,6 +6,8 @@ import { createAuthRoutes, type AuthDependencies } from './routes/auth';
 import { createArticleRoutes } from './routes/articles';
 import { createLandingCmsRoutes } from './routes/landing-cms';
 import { createArticleExtrasRoutes, createArticleExtrasStore, type ArticleExtrasStore } from './routes/article-extras.routes';
+import { createMeasuresRoutes } from './routes/measures.routes';
+import { createMeasuresRepository, type MeasuresRepository } from './repositories/measures.repository';
 import { createLabRoutes } from './routes/lab.routes';
 import { createLabRepository, type LabRepository } from './repositories/lab.repository';
 import { createLandingHistoryRoutes } from './routes/landing-history.routes';
@@ -17,6 +19,15 @@ import { createUsersManagementRoutes } from './routes/users-management.routes';
 import { createFreeSessionRoutes } from './routes/free-session.routes';
 import { createPrayersRoutes } from './routes/prayers.routes';
 import { createFeedbackRoutes } from './routes/feedback.routes';
+import { createUpdateLogRoutes } from './routes/update-log.routes';
+import { createTestTrackingRoutes } from './routes/test-tracking.routes';
+import { createBookingFunnelRoutes } from './routes/booking-funnel.routes';
+import { createBookingFunnelRepository, type BookingFunnelRepository } from './repositories/booking-funnel.repository';
+import { createBookingNotifier } from './services/booking-notice';
+import { changeAdSettings, DEFAULT_AD_SETTINGS } from '@attentiveid/shared';
+import { createTestTrackingRepository, type TestTrackingRepository } from './repositories/test-tracking.repository';
+import { createUpdateLogRepository, type UpdateLogRepository } from './repositories/update-log.repository';
+import { createUpdateLogFilesRepository, type UpdateLogFilesRepository } from './repositories/update-log-files.repository';
 import { createEmailContactsRoutes } from './routes/email-contacts.routes';
 import { createEmailCampaignsRoutes, type EmailBulkSettings } from './routes/email-campaigns.routes';
 import { createEmailCampaignsRepository, type EmailCampaignsRepository } from './repositories/email-campaigns.repository';
@@ -53,7 +64,7 @@ import { createSitemapRoutes } from './routes/sitemap.routes';
 import { createBookingRepository, type BookingRepository } from './repositories/booking.repository';
 import { createBookingPublicRoutes } from './routes/booking-public.routes';
 import { createBookingAdminRoutes } from './routes/booking-admin.routes';
-import { getMediaFilePath } from './services/media-storage';
+import { createMediaFileResponse, getMediaFilePath } from './services/media-storage';
 
 export type AppDependencies = PublicContentDependencies & Partial<AuthDependencies> & {
     articlesRepository?: any;
@@ -69,6 +80,10 @@ export type AppDependencies = PublicContentDependencies & Partial<AuthDependenci
     freeSessionRepository?: FreeSessionRepository;
     prayersRepository?: PrayersRepository;
     feedbackRepository?: FeedbackRepository;
+    updateLogRepository?: UpdateLogRepository;
+    updateLogFiles?: UpdateLogFilesRepository;
+    testTrackingRepository?: TestTrackingRepository;
+    bookingFunnelRepository?: BookingFunnelRepository;
     feedbackSheet?: FeedbackSheet;
     emailContactsRepository?: EmailContactsRepository;
     emailCampaignsRepository?: EmailCampaignsRepository;
@@ -89,6 +104,7 @@ export type AppDependencies = PublicContentDependencies & Partial<AuthDependenci
     paymentSecret?: string;
     freeSessionSheetSync?: FreeSessionSheetSync;
     sciBriefsRepository?: SciBriefsRepository;
+    measuresRepository?: MeasuresRepository;
     teamRepository?: TeamRepository;
     adminToolsRepository?: AdminToolsRepository;
     bookingRepository?: BookingRepository;
@@ -140,7 +156,16 @@ export const createApp = (dependencies: AppDependencies) => {
         .use(createSitemapRoutes({ db: dependencies.db, siteOrigin: dependencies.frontendOrigin }))
         .use(createBookingPublicRoutes({
             bookingRepository,
-            triggerOutboxDrain: dependencies.triggerOutboxDrain
+            triggerOutboxDrain: dependencies.triggerOutboxDrain,
+            notifyStaff: createBookingNotifier(dependencies.mailer, async () => {
+                // The address is typed in the portal (Ad Tracker > Connections); an unreadable setting falls back to the team inbox.
+                try {
+                    const stored = await (dependencies.testTrackingRepository || createTestTrackingRepository(dependencies.db)).readSettings();
+                    return changeAdSettings(DEFAULT_AD_SETTINGS, JSON.parse(stored.settings ?? '{}')).settings.bookingNotifyEmail;
+                } catch {
+                    return DEFAULT_AD_SETTINGS.bookingNotifyEmail;
+                }
+            })
         }))
         .get('/ready', () => ({ status: 'ready', service: 'attentiveid-api' }), {
             detail: {
@@ -173,14 +198,14 @@ export const createApp = (dependencies: AppDependencies) => {
                 description: 'Returns basic API information and available endpoints',
             },
         })
-        .get('/media/*', ({ params, set }: { params: Record<string, string>; set: any }) => {
+        .get('/media/*', ({ params, request, set }: { params: Record<string, string>; request: Request; set: any }) => {
             const requestedPath = params['*'];
             const filePath = getMediaFilePath(requestedPath);
             if (!filePath) {
                 set.status = 404;
                 return { status: 'notFound', message: 'Media file not found' };
             }
-            return Bun.file(filePath);
+            return createMediaFileResponse(filePath, request);
         }, {
             detail: {
                 tags: ['Media'],
@@ -188,14 +213,14 @@ export const createApp = (dependencies: AppDependencies) => {
                 description: 'Serves uploaded psychologist photos and landing page media assets',
             },
         })
-        .get('/api/media/*', ({ params, set }: { params: Record<string, string>; set: any }) => {
+        .get('/api/media/*', ({ params, request, set }: { params: Record<string, string>; request: Request; set: any }) => {
             const requestedPath = params['*'];
             const filePath = getMediaFilePath(requestedPath);
             if (!filePath) {
                 set.status = 404;
                 return { status: 'notFound', message: 'Media file not found' };
             }
-            return Bun.file(filePath);
+            return createMediaFileResponse(filePath, request);
         }, {
             detail: {
                 tags: ['Media'],
@@ -260,6 +285,23 @@ export const createApp = (dependencies: AppDependencies) => {
                 mailer: dependencies.mailer,
                 alertEmail: dependencies.alertEmail,
                 siteOrigin: dependencies.frontendOrigin,
+            }))
+            .use(createTestTrackingRoutes({
+                tokenService: dependencies.tokenService,
+                userRepository: dependencies.userRepository,
+                repository: dependencies.testTrackingRepository || createTestTrackingRepository(dependencies.db)
+            }))
+            .use(createBookingFunnelRoutes({
+                tokenService: dependencies.tokenService,
+                userRepository: dependencies.userRepository,
+                repository: dependencies.bookingFunnelRepository || createBookingFunnelRepository(dependencies.db)
+            }))
+            .use(createUpdateLogRoutes({
+                tokenService: dependencies.tokenService,
+                userRepository: dependencies.userRepository,
+                repository: dependencies.updateLogRepository || createUpdateLogRepository(dependencies.db),
+                files: dependencies.updateLogFiles || createUpdateLogFilesRepository(dependencies.db),
+                driveRequests: dependencies.driveRequests,
             }))
             .use(createFeedbackRoutes({
                 tokenService: dependencies.tokenService,
@@ -356,6 +398,14 @@ export const createApp = (dependencies: AppDependencies) => {
                 tokenService: dependencies.tokenService,
                 userRepository: dependencies.userRepository,
                 teamRepository: dependencies.teamRepository || createTeamRepository(dependencies.db),
+            }))
+            .use(createMeasuresRoutes({
+                tokenService: dependencies.tokenService,
+                userRepository: dependencies.userRepository,
+                repository: dependencies.measuresRepository || createMeasuresRepository(dependencies.db),
+                mailer: dependencies.mailer,
+                notifyEmail: dependencies.alertEmail || 'contact@attentiveid.com',
+                siteOrigin: dependencies.frontendOrigin,
             }))
             .use(createSciBriefsRoutes({
                 tokenService: dependencies.tokenService,

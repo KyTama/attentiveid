@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ArrowUp } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { LAB_IDEA_MAX, LAB_IDEA_MIN, type LabMessageKind, type LabProject } from '@attentiveid/shared'
+import { Link } from 'react-router-dom'
+import { LAB_IDEA_MAX, LAB_IDEA_MIN, MEASURES, type LabMessageKind, type LabProject } from '@attentiveid/shared'
 import { SiteFooter } from '@/components/landing/SiteFooter'
 import { SiteHeader } from '@/components/landing/SiteHeader'
 
@@ -29,6 +30,17 @@ export function LaboratoryPage() {
   const [form, setForm] = useState({ name: '', email: '', message: '', website: '' })
   const [contactNote, setContactNote] = useState<{ bad: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
+
+  const [measureOpen, setMeasureOpen] = useState(false)
+  const measure = MEASURES[0]
+
+  useEffect(() => {
+    // The card appears only once staff have uploaded the file.
+    fetch(`/api/content/measures/${measure.slug}`)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((json) => setMeasureOpen(json?.available === true))
+      .catch(() => undefined)
+  }, [measure.slug])
 
   const load = useCallback(() => fetch('/api/content/laboratory')
     .then((response) => (response.ok ? response.json() : Promise.reject(new Error())))
@@ -104,6 +116,17 @@ export function LaboratoryPage() {
 
         {failed && <p className="text-center text-sm text-rose-700" role="alert">{t('Halaman belum bisa dimuat. Coba lagi nanti.', 'This page could not be loaded. Try again later.')}</p>}
         {!data && !failed && <p className="text-center text-sm text-secondary/60">{t('Memuat...', 'Loading...')}</p>}
+
+        {measureOpen && (
+          <section aria-labelledby="lab-measures">
+            <h2 className="text-xl font-bold" id="lab-measures">{t('Alat ukur', 'Research scales')}</h2>
+            <div className="mt-4 rounded-2xl border border-secondary/10 bg-white p-5">
+              <h3 className="font-bold">{locale === 'id' ? measure.titleId : measure.titleEn}</h3>
+              <p className="mt-2 text-sm leading-6 text-secondary/80">{measure.citation}</p>
+              <Link className="mt-4 inline-block rounded-full bg-primary px-4 py-2 text-sm font-semibold" to={`/alat-ukur/${measure.slug}`}>{t('Minta akses', 'Ask for access')}</Link>
+            </div>
+          </section>
+        )}
 
         {data && (
           <>

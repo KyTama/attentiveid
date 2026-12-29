@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ARTICLE_REQUEST_KINDS, ARTICLE_REQUEST_LABELS, EMPTY_PUBLICATION, hasPublication, readPublication, type ArticlePublication, type ArticleRequestKind } from '@attentiveid/shared'
+import { ENGLISH_MESSAGE } from '@/features/articles/server-messages'
 
 interface Props {
   slug: string
@@ -58,7 +59,7 @@ export function ArticleExtras({ slug, title, locale, fallback }: Props) {
     try {
       const response = await fetch('/api/public/article-requests', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...form, slug, title }) })
       const json = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(json?.message || t('Gagal mengirim.', 'Could not send.'))
+      if (!response.ok) throw new Error((json?.message && t(json.message, ENGLISH_MESSAGE[json.message] ?? json.message)) || t('Gagal mengirim.', 'Could not send.'))
       setState({ busy: false, done: true, error: '' })
     } catch (error) {
       setState({ busy: false, done: false, error: error instanceof Error ? error.message : t('Gagal mengirim.', 'Could not send.') })

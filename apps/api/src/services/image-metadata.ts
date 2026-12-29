@@ -78,3 +78,182 @@ export function extractImageDimensions(buffer: Buffer): ImageDimensions | null {
 
   return null;
 }
+
+export interface VideoMetadata {
+  mimeType: 'video/mp4' | 'video/webm';
+  ext: 'mp4' | 'webm';
+  width?: number;
+  height?: number;
+  durationSeconds?: number;
+}
+
+const MP4_COMPATIBLE_BRANDS = new Set([
+  'isom',
+  'iso2',
+  'iso4',
+  'iso5',
+  'iso6',
+  'mp41',
+  'mp42',
+  'avc1',
+  'M4V ',
+  'dash',
+  'msdh',
+  'msix',
+]);
+
+interface IsoBoxHeader {
+  type: string;
+  payloadStart: number;
+  boxEnd: number;
+}
+
+function readIsoBoxHeader(buffer: Buffer, offset: number, limit: number): IsoBoxHeader | null {
+  if (offset + 8 > limit) return null;
+  const rawSize = buffer.readUInt32BE(offset);
+  const type = buffer.subarray(offset + 4, offset + 8).toString('ascii');
+
+  if (rawSize === 0) {
+    return { type, payloadStart: offset + 8, boxEnd: limit };
+  }
+
+  if (rawSize === 1) {
+    if (offset + 16 > limit) return null;
+    const bigSize = buffer.readBigUInt64BE(offset + 8);
+    if (bigSize < 16n || bigSize > BigInt(limit - offset)) return null;
+    const boxSize = Number(bigSize);
+    if (!Number.isSafeInteger(boxSize) || boxSize < 16) return null;
+    return { type, payloadStart: offset + 16, boxEnd: offset + boxSize };
+  }
+
+  if (rawSize < 8 || offset + rawSize > limit) return null;
+  return { type, payloadStart: offset + 8, boxEnd: offset + rawSize };
+}
+
+/**
+ * Extracts verified container mimeType and optional dimensions/duration
+ * from MP4 (ISO BMFF) or WebM (EBML) binary headers without trusting file extensions.
+ */
+export function extractVideoMetadata(buffer: Buffer): VideoMetadata | null {
+  if (buffer.length < 16) return null;
+
+  // MP4 (ISO BMFF): starts with 'ftyp' box
+  if (buffer.subarray(4, 8).toString('ascii') === 'ftyp') {
+    const ftyp = readIsoBoxHeader(buffer, 0, buffer.length);
+    if (!ftyp) return null;
+
+    const minFtypEnd = ftyp.payloadStart + 8; // major brand (4) + minor version (4)
+    if (ftyp.boxEnd < minFtypEnd) return null;
+
+    const majorBrand = buffer.subarray(ftyp.payloadStart, ftyp.payloadStart + 4).toString('ascii');
+    let hasAllowedBrand = MP4_COMPATIBLE_BRANDS.has(majorBrand);
+    if (!hasAllowedBrand) {
+      for (let pos = ftyp.payloadStart + 8; pos + 4 <= ftyp.boxEnd; pos += 4) {
+        const compatBrand = buffer.subarray(pos, pos + 4).toString('ascii');
+        if (MP4_COMPATIBLE_BRANDS.has(compatBrand)) {
+          hasAllowedBrand = true;
+          break;
+        }
+      }
+    }
+
+    if (!hasAllowedBrand) return null;
+
+    let width: number | undefined;
+    let height: number | undefined;
+    let durationSeconds: number | undefined;
+
+    let offset = ftyp.boxEnd;
+    while (offset < buffer.length) {
+      const box = readIsoBoxHeader(buffer, offset, buffer.length);
+      if (!box || box.boxEnd <= offset) break;
+
+      if (box.type === 'moov') {
+        let moovOffset = box.payloadStart;
+        while (moovOffset < box.boxEnd) {
+          const child = readIsoBoxHeader(buffer, moovOffset, box.boxEnd);
+          if (!child || child.boxEnd <= moovOffset) break;
+
+          if (child.type === 'mvhd' && child.payloadStart + 4 <= child.boxEnd) {
+            const version = buffer[child.payloadStart];
+            let timescale = 0;
+            let duration = 0;
+            if (version === 0 && child.payloadStart + 20 <= child.boxEnd) {
+              timescale = buffer.readUInt32BE(child.payloadStart + 12);
+              duration = buffer.readUInt32BE(child.payloadStart + 16);
+            } else if (version === 1 && child.payloadStart + 32 <= child.boxEnd) {
+              timescale = buffer.readUInt32BE(child.payloadStart + 20);
+              duration = Number(buffer.readBigUInt64BE(child.payloadStart + 24));
+            }
+            if (timescale > 0 && duration > 0 && Number.isFinite(duration)) {
+              durationSeconds = duration / timescale;
+            }
+          } else if (child.type === 'trak' && width === undefined) {
+            let trakOffset = child.payloadStart;
+            while (trakOffset < child.boxEnd) {
+              const trakChild = readIsoBoxHeader(buffer, trakOffset, child.boxEnd);
+              if (!trakChild || trakChild.boxEnd <= trakOffset) break;
+
+              if (trakChild.type === 'tkhd' && trakChild.payloadStart + 4 <= trakChild.boxEnd) {
+                const version = buffer[trakChild.payloadStart];
+                let rawW = 0;
+                let rawH = 0;
+                if (version === 0 && trakChild.payloadStart + 84 <= trakChild.boxEnd) {
+                  rawW = buffer.readUInt32BE(trakChild.payloadStart + 76);
+                  rawH = buffer.readUInt32BE(trakChild.payloadStart + 80);
+                } else if (version === 1 && trakChild.payloadStart + 96 <= trakChild.boxEnd) {
+                  rawW = buffer.readUInt32BE(trakChild.payloadStart + 88);
+                  rawH = buffer.readUInt32BE(trakChild.payloadStart + 92);
+                }
+                const trackW = Math.round(rawW / 65536);
+                const trackH = Math.round(rawH / 65536);
+                if (trackW > 0 && trackH > 0) {
+                  width = trackW;
+                  height = trackH;
+                  break;
+                }
+              }
+              trakOffset = trakChild.boxEnd;
+            }
+          }
+
+          moovOffset = child.boxEnd;
+        }
+        break;
+      }
+
+      offset = box.boxEnd;
+    }
+
+    return {
+      mimeType: 'video/mp4',
+      ext: 'mp4',
+      ...(width !== undefined ? { width } : {}),
+      ...(height !== undefined ? { height } : {}),
+      ...(durationSeconds !== undefined ? { durationSeconds } : {}),
+    };
+  }
+
+  // WebM (EBML): starts with 0x1A 0x45 0xDF 0xA3 and contains DocType (0x42 0x82) 'webm'
+  if (
+    buffer.length >= 32 &&
+    buffer[0] === 0x1a &&
+    buffer[1] === 0x45 &&
+    buffer[2] === 0xdf &&
+    buffer[3] === 0xa3
+  ) {
+    const scanLimit = Math.min(buffer.length, 128);
+    for (let i = 4; i + 7 <= scanLimit; i++) {
+      if (
+        buffer[i] === 0x42 &&
+        buffer[i + 1] === 0x82 &&
+        buffer[i + 2] === 0x84 &&
+        buffer.subarray(i + 3, i + 7).toString('ascii') === 'webm'
+      ) {
+        return { mimeType: 'video/webm', ext: 'webm' };
+      }
+    }
+  }
+
+  return null;
+}

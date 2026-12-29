@@ -216,6 +216,8 @@ export const users = pgTable('users', {
     lastLoginAt: timestamp('last_login_at', { withTimezone: true, mode: 'string' }),
     /** Minutes without activity (typing, scrolling, clicking in the portal) before the person is signed out; the browser warns first. */
     idleTimeoutMinutes: integer('idle_timeout_minutes').default(15).notNull(),
+    /** Used only by the "custom" role: module id to granted letters. */
+    permissions: jsonb('permissions').$type<Record<string, string>>().default({}).notNull(),
     ...auditTimestamps
 }, (table) => [
     uniqueIndex('users_email_unique').on(table.email),
@@ -564,6 +566,13 @@ export const freeSessionSubmissions = pgTable('free_session_submissions', {
     email: text('email'),
     keluhan: text('keluhan').notNull(),
     keluhanDetail: text('keluhan_detail'),
+    planIntent: text('plan_intent'),
+    planGoal: text('plan_goal'),
+    planSessions: integer('plan_sessions'),
+    planFee: integer('plan_fee'),
+    planFeeReason: text('plan_fee_reason'),
+    planCommittedAt: timestamp('plan_committed_at', { withTimezone: true, mode: 'string' }),
+    formLang: text('form_lang'),
     agreedAt: timestamp('agreed_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
     /** When the row was written to the Google Sheet (null = not yet). */
@@ -1273,9 +1282,139 @@ export const emailMessages = pgTable('email_messages', {
     check('email_messages_direction_valid', sql`${table.direction} in ('in', 'out')`)
 ]);
 
+// Update history: entries typed in the portal, and changes to the entries that come from releases (commit_id).
+export const updateLogEdits = pgTable('update_log_edits', {
+    id: uuid('id').defaultRandom().primaryKey(),
+    commitId: text('commit_id'),
+    at: timestamp('at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    title: text('title'),
+    detail: text('detail'),
+    removed: boolean('removed').default(false).notNull(),
+    updatedBy: text('updated_by').default('').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull()
+}, (table) => [
+    uniqueIndex('update_log_edits_commit_idx').on(table.commitId)
+]);
+
+// Images and files attached by hand to an entry of the update history. entry_id is the id shown in the list
+// (the typed entry's id, or the release's commit id). A copy also goes to Drive: Web App Development / Update History.
+export const updateLogFiles = pgTable('update_log_files', {
+    id: uuid('id').defaultRandom().primaryKey(),
+    entryId: text('entry_id').notNull(),
+    name: text('name').notNull(),
+    mimeType: text('mime_type').notNull(),
+    byteSize: integer('byte_size').notNull(),
+    data: customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' })('data').notNull(),
+    uploadedBy: text('uploaded_by').default('').notNull(),
+    driveFolderId: text('drive_folder_id'),
+    driveCopiedAt: timestamp('drive_copied_at', { withTimezone: true, mode: 'string' }),
+    driveError: text('drive_error'),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull()
+}, (table) => [
+    index('update_log_files_entry_idx').on(table.entryId)
+]);
+
+// Finished tests by the ad that brought the visitor. One row per submission; never answers, scores or identities.
+export const testCompletions = pgTable('test_completions', {
+    id: uuid('id').defaultRandom().primaryKey(),
+    test: text('test').notNull(),
+    submissionId: text('submission_id').notNull(),
+    participantId: text('participant_id'),
+    utmSource: text('utm_source').default('').notNull(),
+    utmMedium: text('utm_medium').default('').notNull(),
+    utmCampaign: text('utm_campaign').default('').notNull(),
+    utmContent: text('utm_content').default('').notNull(),
+    completedAt: timestamp('completed_at', { withTimezone: true, mode: 'string' }).notNull(),
+    receivedAt: timestamp('received_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull()
+}, (table) => [
+    uniqueIndex('test_completions_submission_idx').on(table.test, table.submissionId),
+    index('test_completions_completed_idx').on(table.completedAt)
+]);
+
+// Visits and starts on a test site, once per browser per day (a random browser ID, no identities).
+export const testEvents = pgTable('test_events', {
+    id: uuid('id').defaultRandom().primaryKey(),
+    test: text('test').notNull(),
+    type: text('type').$type<'visit' | 'start'>().notNull(),
+    ref: text('ref').notNull(),
+    day: text('day').notNull(),
+    utmCampaign: text('utm_campaign').default('').notNull(),
+    utmContent: text('utm_content').default('').notNull(),
+    receivedAt: timestamp('received_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull()
+}, (table) => [
+    uniqueIndex('test_events_once_idx').on(table.test, table.type, table.ref, table.day),
+    index('test_events_day_idx').on(table.day)
+]);
+
+// How far people get in the booking form, per site. One row per visit and step; a random visit id, never an identity.
+export const bookingFunnelEvents = pgTable('booking_funnel_events', {
+    id: uuid('id').defaultRandom().primaryKey(),
+    site: text('site').$type<'attentiveid' | 'zite'>().notNull(),
+    ref: text('ref').notNull(),
+    step: integer('step').notNull(),
+    day: text('day').notNull(),
+    receivedAt: timestamp('received_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull()
+}, (table) => [
+    uniqueIndex('booking_funnel_once_idx').on(table.site, table.ref, table.step),
+    index('booking_funnel_day_idx').on(table.day)
+]);
+
+// What Meta reports per ad per day, fetched with the owner's read-only token.
+export const adSpendDaily = pgTable('ad_spend_daily', {
+    day: text('day').notNull(),
+    adId: text('ad_id').notNull(),
+    adName: text('ad_name').default('').notNull(),
+    campaign: text('campaign').default('').notNull(),
+    spend: doublePrecision('spend').default(0).notNull(),
+    clicks: integer('clicks').default(0).notNull()
+}, (table) => [
+    primaryKey({ columns: [table.day, table.adId] })
+]);
+
+// Ad tracker settings typed into the portal. Tokens are stored encrypted; the tracking key only as a fingerprint.
+export const adTrackerSettings = pgTable('ad_tracker_settings', {
+    key: text('key').primaryKey(),
+    value: text('value').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull()
+});
+
 // People who must not get bulk e-mail. Kept even if the contact is removed, so an import cannot subscribe them again.
 export const emailSuppressions = pgTable('email_suppressions', {
     email: text('email').primaryKey(),
     reason: text('reason').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull()
 });
+
+/** The private PDF of each scale in MEASURES. Never served as it is to visitors: every download is watermarked first. */
+export const measureFiles = pgTable('measure_files', {
+    measure: text('measure').primaryKey(),
+    fileName: text('file_name').notNull(),
+    data: bytea('data').notNull(),
+    byteSize: integer('byte_size').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull()
+});
+
+export const measureRequests = pgTable('measure_requests', {
+    id: uuid('id').defaultRandom().primaryKey(),
+    measure: text('measure').notNull(),
+    /** Short public reference, also printed in the watermark. */
+    code: text('code').notNull(),
+    name: text('name').notNull(),
+    email: text('email').notNull(),
+    institution: text('institution').notNull(),
+    purpose: text('purpose').notNull(),
+    lang: text('lang').default('id').notNull(),
+    status: text('status').default('pending').notNull(),
+    /** SHA-256 of the link's token. The token itself only exists in the e-mail. */
+    tokenHash: text('token_hash'),
+    linkExpiresAt: timestamp('link_expires_at', { withTimezone: true, mode: 'string' }),
+    downloadedAt: timestamp('downloaded_at', { withTimezone: true, mode: 'string' }),
+    decidedAt: timestamp('decided_at', { withTimezone: true, mode: 'string' }),
+    decidedBy: text('decided_by'),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull()
+}, (table) => [
+    uniqueIndex('measure_requests_code_unique').on(table.code),
+    uniqueIndex('measure_requests_token_unique').on(table.tokenHash),
+    index('measure_requests_created_idx').on(table.createdAt),
+    check('measure_requests_status_valid', sql`${table.status} in ('pending', 'approved', 'rejected')`)
+]);

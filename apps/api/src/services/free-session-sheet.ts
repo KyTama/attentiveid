@@ -1,5 +1,6 @@
-import { genderLabel, keluhanLabel, type FreeSessionRecord } from '@attentiveid/shared'
+import { FREE_SESSION_REPORT_HEADERS, freeSessionPlanCells, genderLabel, keluhanLabel, planIntentLabel, type FreeSessionRecord } from '@attentiveid/shared'
 import { formatSheetRange, getGoogleAccessToken, normalizeGoogleSheetId, type GoogleBookingSyncConfig } from './booking-outbox'
+import { writeXlsx } from './xlsx'
 
 export type Fetcher = (url: string, init: RequestInit) => Promise<Response>
 
@@ -34,6 +35,13 @@ export const freeSessionSheetValues = (record: FreeSessionRecord): Record<string
     'keluhan (label)': keluhanLabel(record.keluhan) ?? '',
     'ceritakan lebih lanjut': record.keluhanDetail ?? '',
     setuju: 'Ya',
+    'rencana lanjut': planIntentLabel(record.planIntent),
+    tujuan: record.planGoal ?? '',
+    'perkiraan sesi lanjutan': record.planSessions == null ? '' : String(record.planSessions),
+    'biaya per sesi lanjutan': record.planFee == null ? '' : String(record.planFee),
+    'alasan biaya': record.planFeeReason ?? '',
+    komitmen: record.planCommittedAt ? 'Ya' : '',
+    bahasa: (record.formLang ?? '').toUpperCase(),
 })
 
 const COLUMN_PREFIXES = [
@@ -48,7 +56,27 @@ const COLUMN_PREFIXES = [
     'keluhan (label)',
     'ceritakan lebih lanjut',
     'setuju',
+    'rencana lanjut',
+    'tujuan',
+    'perkiraan sesi lanjutan',
+    'biaya per sesi lanjutan',
+    'alasan biaya',
+    'komitmen',
+    'bahasa',
 ] as const
+
+export const PLAN_SHEET_HEADERS: readonly [columnKey: string, headerTitle: string][] = [
+    ['rencana lanjut', 'Rencana lanjut'],
+    ['tujuan', 'Tujuan'],
+    ['perkiraan sesi lanjutan', 'Perkiraan sesi lanjutan'],
+    ['biaya per sesi lanjutan', 'Biaya per sesi lanjutan (Rp)'],
+    ['alasan biaya', 'Alasan biaya'],
+    ['komitmen', 'Komitmen'],
+    ['bahasa', 'Bahasa'],
+]
+
+export const sheetColumnLetter = (index: number): string =>
+    (index >= 26 ? sheetColumnLetter(Math.floor(index / 26) - 1) : '') + String.fromCharCode(65 + (index % 26))
 
 /** Which value a header cell stands for ("Setuju dihut..." style truncation is tolerated). */
 const columnFor = (header: string): string | null => {
@@ -66,11 +94,16 @@ const columnFor = (header: string): string | null => {
 /** Formula-looking text is stored as plain text so a cell can never run as a formula. */
 const safeCell = (value: string) => (/^[=+\-@\t\r]/.test(value) ? `'${value}` : value)
 
-export const alignFreeSessionRow = (headers: string[], record: FreeSessionRecord): string[] => {
+/** Columns the sheet must receive as real numbers: sent as text, its formulas (average age, age groups) ignore them. */
+const NUMBER_COLUMNS = new Set(['umur', 'perkiraan sesi lanjutan', 'biaya per sesi lanjutan'])
+
+export const alignFreeSessionRow = (headers: string[], record: FreeSessionRecord): (string | number)[] => {
     const values = freeSessionSheetValues(record)
     return headers.map((header) => {
         const column = columnFor(header)
-        return column ? safeCell(values[column] ?? '') : ''
+        if (!column) return ''
+        const value = values[column] ?? ''
+        return NUMBER_COLUMNS.has(column) && /^\d+$/.test(value) ? Number(value) : safeCell(value)
     })
 }
 
@@ -108,7 +141,7 @@ export async function appendFreeSessionRecords(
     const idColumnIndex = headers.findIndex((header) => columnFor(header) === 'id')
     let existingIds = new Set<string>()
     if (idColumnIndex >= 0) {
-        const letter = String.fromCharCode(65 + Math.min(idColumnIndex, 25))
+        const letter = sheetColumnLetter(idColumnIndex)
         const idResponse = await fetchImpl(`${base}/${encodeURIComponent(formatSheetRange(sheet, `${letter}2:${letter}`))}`, { method: 'GET', headers: authed(token) })
         if (!idResponse.ok) throw await failure('Google Sheets id read failed', idResponse)
         const idJson = (await idResponse.json().catch(() => null)) as { values?: unknown[][] } | null
@@ -123,6 +156,22 @@ export async function appendFreeSessionRecords(
     }
 
     if (fresh.length > 0) {
+        if (fresh.some((record) => Boolean(record.planIntent || record.formLang))) {
+            const presentColumns = new Set(headers.map(columnFor).filter((col): col is string => col !== null))
+            const missingTitles = PLAN_SHEET_HEADERS.filter(([key]) => !presentColumns.has(key)).map(([, title]) => title)
+            if (missingTitles.length > 0) {
+                const startCol = sheetColumnLetter(headers.length)
+                const endCol = sheetColumnLetter(headers.length + missingTitles.length - 1)
+                const putUrl = `${base}/${encodeURIComponent(formatSheetRange(sheet, `${startCol}1:${endCol}1`))}?valueInputOption=RAW`
+                const putResponse = await fetchImpl(putUrl, {
+                    method: 'PUT',
+                    headers: authed(token),
+                    body: JSON.stringify({ values: [missingTitles] }),
+                })
+                if (!putResponse.ok) throw await failure('Google Sheets header extend failed', putResponse)
+                headers.push(...missingTitles)
+            }
+        }
         // Oldest first so the sheet stays in time order.
         const rows = [...fresh].sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1)).map((record) => alignFreeSessionRow(headers, record))
         const appendUrl = `${base}/${encodeURIComponent(formatSheetRange(sheet, 'A1'))}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`
@@ -131,4 +180,33 @@ export async function appendFreeSessionRecords(
     }
 
     return [...present, ...fresh.map((record) => record.id)]
+}
+
+/** Builds a formula-safe Excel (.xlsx) workbook for the deduplicated Free Session report. */
+export const freeSessionRecordsToXlsx = (records: readonly FreeSessionRecord[]): Buffer => {
+    const rows: string[][] = [
+        [...FREE_SESSION_REPORT_HEADERS],
+        ...records.map((record) =>
+            [
+                record.id,
+                toJakartaIso(record.createdAt),
+                record.name,
+                String(record.age),
+                genderLabel(record.gender),
+                record.phone,
+                record.email ?? '',
+                record.keluhan,
+                keluhanLabel(record.keluhan) ?? '',
+                record.keluhanDetail ?? '',
+                ...freeSessionPlanCells(record),
+            ].map(safeCell),
+        ),
+    ]
+    return writeXlsx([
+        {
+            name: 'Sesi Gratis',
+            rows,
+            widths: [38, 26, 24, 7, 18, 18, 26, 14, 28, 50, 24, 50, 14, 18, 50, 10, 8],
+        },
+    ])
 }

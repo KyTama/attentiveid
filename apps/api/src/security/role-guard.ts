@@ -1,6 +1,7 @@
 import { Elysia } from 'elysia';
 import type { UserDto, UserRole } from '@attentiveid/shared';
 import type { AuthTokenService, AuthUserRepository } from '../routes/auth';
+import { authorizeCustom } from './custom-access';
 
 export interface AuthGuardDependencies {
     tokenService: Pick<AuthTokenService, 'verifyAccessToken'>;
@@ -62,6 +63,23 @@ export const authenticateBearerToken = async (
     }
 };
 
+const FORBIDDEN = { status: 'forbidden', message: 'Insufficient permissions.' } as const;
+
+/**
+ * A custom account passes only when its boxes cover this exact route. While the allowed request runs it counts as an
+ * admin (so lists are not narrowed to "own records"); `customGrant` lets handlers check finer things.
+ * Owner-only tools stay closed: they need the superadmin role.
+ */
+const admitCustom = (ctx: any, user: UserDto, elevate: boolean) => {
+    const grant = authorizeCustom(ctx.request.method, ctx.route, ctx.params, user.permissions);
+    if (!grant) {
+        ctx.set.status = 403;
+        return FORBIDDEN;
+    }
+    ctx.currentUser = elevate ? { ...user, role: 'admin', customGrant: grant } : { ...user, customGrant: grant };
+    return undefined;
+};
+
 export const createRoleGuardPlugin = (dependencies: AuthGuardDependencies) =>
     new Elysia({ name: 'role-guard-plugin' })
         .derive({ as: 'scoped' }, async ({ headers }) => {
@@ -81,6 +99,8 @@ export const createRoleGuardPlugin = (dependencies: AuthGuardDependencies) =>
                             ctx.set.status = auth.error?.status || 401;
                             return auth.error?.body || { status: 'unauthorized', message: 'Unauthorized.' };
                         }
+                        // Their own account and profile: no raised role here.
+                        if (auth.user.role === 'custom') return admitCustom(ctx, auth.user, false);
                         ctx.currentUser = auth.user;
                     },
                 };
@@ -94,6 +114,7 @@ export const createRoleGuardPlugin = (dependencies: AuthGuardDependencies) =>
                             ctx.set.status = auth.error?.status || 401;
                             return auth.error?.body || { status: 'unauthorized', message: 'Unauthorized.' };
                         }
+                        if (auth.user.role === 'custom') return admitCustom(ctx, auth.user, true);
                         if (auth.user.role !== 'superadmin' && !allowedRoles.includes(auth.user.role)) {
                             ctx.set.status = 403;
                             return { status: 'forbidden', message: 'Insufficient permissions.' };

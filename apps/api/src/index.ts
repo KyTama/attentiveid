@@ -127,6 +127,13 @@ if (env.N8N_BOOKING_WEBHOOK_URL || googleOutboxConfig) {
     outboxTimer.unref();
 }
 
+if (freeSessionSheetSync.isConfigured) {
+    const freeSessionSheetTimer = setInterval(() => {
+        void freeSessionSheetSync.syncPending().catch(() => undefined);
+    }, 60_000);
+    freeSessionSheetTimer.unref();
+}
+
 // Released MHCU reports -> Google Drive (Reports / MHCU / year / month / code). Only when GOOGLE_DRIVE_REFRESH_TOKEN is set.
 const driveReports = env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_DRIVE_REFRESH_TOKEN
     ? createDriveReports({
@@ -303,8 +310,8 @@ const app = createApp({
     .listen({
         hostname: '0.0.0.0',
         port: Number(env.PORT) || 3000,
-        // Bun accepts 128 MB by default. The biggest legitimate request is an image upload (5 MB), so cap it well below that.
-        maxRequestBodySize: 8 * 1024 * 1024,
+        // Bun accepts 128 MB by default. The biggest legitimate request is a highlight video upload (16 MB) or image upload (5 MB), so cap it with headroom above that.
+        maxRequestBodySize: 24 * 1024 * 1024,
     });
 
 console.log(

@@ -1,10 +1,13 @@
 import {
   HERO_SLIDES_MAX,
+  isVideoMediaReference,
+  type HeroSlideIcon,
   type HeroSlideItem,
   type HeroSlideLayout,
   type LandingContentMutation,
 } from '@attentiveid/shared'
 import { HERO_ELEMENTS } from './hero-elements'
+import { getDefaultDetailIcon, getDefaultPillIcon } from './hero-slide-icons'
 
 export type HeroLocale = 'id' | 'en'
 
@@ -19,6 +22,8 @@ export interface ResolvedHeroSlide {
   description: string
   location?: string
   note?: string
+  detailIcon: HeroSlideIcon
+  pillIcon: HeroSlideIcon
   steps?: string[]
   chips?: string[]
   primaryCta: string
@@ -27,6 +32,7 @@ export interface ResolvedHeroSlide {
   secondaryCtaUrl: string
   imageSrc: string
   imageAlt: string
+  isVideo: boolean
   hasCustomMedia: boolean
   imageWidth?: number
   imageHeight?: number
@@ -36,6 +42,8 @@ export interface ResolvedHeroSlide {
   texts: Record<string, string>
   /** Picture per image part: staff's own, else the built-in one. */
   images: Record<string, string>
+  /** Explicit dimensions for overridden image/video sub-elements to prevent CLS. */
+  imageDimensions: Record<string, { width?: number; height?: number }>
 }
 
 export const HERO_SLIDE_LAYOUT_LABELS: Record<HeroSlideLayout, string> = {
@@ -104,7 +112,7 @@ export const DEFAULT_HERO_SLIDES: HeroSlideItem[] = [
       en: 'Jakarta · BSD · Malang · Online video counseling',
     },
     primaryCta: { id: 'Jadwalkan konsultasi', en: 'Book consultation' },
-    primaryCtaUrl: 'https://booking.attentiveid.com/',
+    primaryCtaUrl: 'https://attentiveid.com/booking',
     secondaryCta: { id: 'Lihat layanan', en: 'Explore services' },
     secondaryCtaUrl: '/psychologists',
   },
@@ -129,7 +137,7 @@ export const DEFAULT_HERO_SLIDES: HeroSlideItem[] = [
     primaryCta: { id: 'Lihat ruang kami', en: 'See our space' },
     primaryCtaUrl: '#locations',
     secondaryCta: { id: 'Jadwalkan sesi', en: 'Book a session' },
-    secondaryCtaUrl: 'https://booking.attentiveid.com/',
+    secondaryCtaUrl: 'https://attentiveid.com/booking',
   },
   {
     id: 'hero-slide-3',
@@ -192,7 +200,7 @@ export const DEFAULT_HERO_SLIDES: HeroSlideItem[] = [
     primaryCta: { id: 'Kenali Ella', en: 'Get to know Ella' },
     primaryCtaUrl: '/psychologists/gisella',
     secondaryCta: { id: 'Konsultasi dengan Ella', en: 'Book with Ella' },
-    secondaryCtaUrl: 'https://booking.attentiveid.com/',
+    secondaryCtaUrl: 'https://attentiveid.com/booking',
   },
 ]
 
@@ -217,18 +225,60 @@ export function newHeroSlide(layout: HeroSlideLayout, existing: readonly HeroSli
   return { ...structuredClone(base), id: `hero-slide-extra-${number}`, layout, visible: false }
 }
 
-/** Merge persisted CMS slideItems onto the canonical 5 v3 slides; slides added by staff follow them. */
+export const DEFAULT_HERO_SLIDE_IDS = new Set(DEFAULT_HERO_SLIDES.map((slide) => slide.id))
+
+export function isBuiltInHeroSlide(slide: { id: string }): boolean {
+  return DEFAULT_HERO_SLIDE_IDS.has(slide.id)
+}
+
+/** Move a slide from `fromIndex` to `toIndex`, returning a new array without mutating the input. */
+export function reorderHeroSlideItems(
+  slides: readonly HeroSlideItem[],
+  fromIndex: number,
+  toIndex: number
+): HeroSlideItem[] {
+  if (
+    fromIndex === toIndex ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= slides.length ||
+    toIndex >= slides.length
+  ) {
+    return [...slides]
+  }
+  const next = [...slides]
+  const [moved] = next.splice(fromIndex, 1)
+  next.splice(toIndex, 0, moved)
+  return next
+}
+
+/** Merge persisted CMS slideItems onto the canonical 5 v3 slides; preserves staff reordering and added slides. */
 export function buildMergedHeroSlideItems(
   heroSection?: Partial<Extract<LandingContentMutation['sections'][number], { key: 'hero' }>> | null
 ): HeroSlideItem[] {
   const customSlides = heroSection?.slideItems
   const count = Math.max(DEFAULT_HERO_SLIDES.length, Math.min(customSlides?.length ?? 0, HERO_SLIDES_MAX))
+  const usedIds = new Set((customSlides ?? []).map((slide) => slide?.id).filter((id): id is string => Boolean(id)))
+  const usedLayouts = new Set(
+    (customSlides ?? []).map((slide) => slide?.layout).filter((layout): layout is HeroSlideLayout => Boolean(layout))
+  )
+  const remainingDefaults = DEFAULT_HERO_SLIDES.filter(
+    (slide) => !usedIds.has(slide.id) && (!slide.layout || !usedLayouts.has(slide.layout))
+  )
+  let nextFallbackDefault = 0
+
   return Array.from({ length: count }, (_, index) => {
     const saved = customSlides?.[index]
-    // An added slide takes its built-in wording and pictures from the slide whose design it uses.
-    const base = DEFAULT_HERO_SLIDES[index]
-      ?? DEFAULT_HERO_SLIDES.find((slide) => slide.layout === saved?.layout)
-      ?? DEFAULT_HERO_SLIDES[0]!
+    // Match persisted slides by id or layout so reordered slides keep their own defaults instead of positional defaults.
+    const base = saved
+      ? (DEFAULT_HERO_SLIDES.find((slide) => slide.id === saved.id)
+        ?? DEFAULT_HERO_SLIDES.find((slide) => slide.layout === saved.layout)
+        ?? DEFAULT_HERO_SLIDES[index]
+        ?? DEFAULT_HERO_SLIDES[0]!)
+      : (remainingDefaults[nextFallbackDefault++]
+        ?? DEFAULT_HERO_SLIDES[index]
+        ?? DEFAULT_HERO_SLIDES[0]!)
+
     const merged: HeroSlideItem = {
       ...structuredClone(base),
       ...(saved ? structuredClone(saved) : {}),
@@ -248,7 +298,7 @@ export function buildMergedHeroSlideItems(
       if (saved?.secondaryCtaUrl === undefined && heroSection.secondaryCtaUrl !== undefined) {
         merged.secondaryCtaUrl = heroSection.secondaryCtaUrl
       }
-      if (!saved?.media && heroSection.media) {
+      if (!saved?.media && heroSection.media && (!saved || saved.id === DEFAULT_HERO_SLIDES[0]?.id)) {
         merged.media = heroSection.media
       }
     }
@@ -268,17 +318,26 @@ export function resolveHeroSlides(
   const merged = buildMergedHeroSlideItems(heroSection)
 
   return merged.map((item, index) => {
-    const layout = item.layout || DEFAULT_HERO_SLIDES[index]?.layout || 'practice'
+    const defaultForItem = DEFAULT_HERO_SLIDES.find((slide) => slide.id === item.id)
+      ?? DEFAULT_HERO_SLIDES.find((slide) => slide.layout === item.layout)
+      ?? DEFAULT_HERO_SLIDES[index]
+    const layout = item.layout || defaultForItem?.layout || 'practice'
     const fallbackMedia = DEFAULT_SLIDE_IMAGES[layout]
     const media = (locale === 'en' && item.mediaEn) || item.media
     const customRef = normalizeMediaReference(media?.reference)
     const overrides = new Map((item.elements ?? []).map((element) => [element.key, element]))
     const texts: Record<string, string> = {}
     const images: Record<string, string> = {}
+    const imageDimensions: Record<string, { width?: number; height?: number }> = {}
     for (const element of HERO_ELEMENTS[layout]) {
       const override = overrides.get(element.key)
       if (element.kind === 'text') texts[element.key] = override?.text?.[locale] || element.text?.[locale] || ''
-      if (element.kind === 'image') images[element.key] = normalizeMediaReference(override?.media?.reference) || element.src || ''
+      if (element.kind === 'image') {
+        images[element.key] = normalizeMediaReference(override?.media?.reference) || element.src || ''
+        if (override?.media && (override.media.width !== undefined || override.media.height !== undefined)) {
+          imageDimensions[element.key] = { width: override.media.width, height: override.media.height }
+        }
+      }
     }
     const imageSrc = customRef || fallbackMedia.src
 
@@ -287,12 +346,14 @@ export function resolveHeroSlides(
       id: item.id,
       visible: item.visible !== false,
       layout,
-      tabLabel: item.tabLabel?.[locale] || item.tabLabel?.id || DEFAULT_HERO_SLIDES[index]?.tabLabel?.[locale] || '',
+      tabLabel: item.tabLabel?.[locale] || item.tabLabel?.id || defaultForItem?.tabLabel?.[locale] || '',
       tag: item.tag?.[locale] || item.tag?.id || '',
       headline: item.headline?.[locale] || item.headline?.id || '',
       description: item.description?.[locale] || item.description?.id || '',
       location: item.location?.[locale] || item.location?.id || item.location?.en,
       note: item.note?.[locale] || item.note?.id || item.note?.en,
+      detailIcon: item.detailIcon ?? getDefaultDetailIcon(layout),
+      pillIcon: item.pillIcon ?? getDefaultPillIcon(),
       steps: item.steps?.map((s) => s[locale] || s.id || s.en),
       chips: item.chips,
       primaryCta: item.primaryCta?.[locale] || item.primaryCta?.id || '',
@@ -301,12 +362,14 @@ export function resolveHeroSlides(
       secondaryCtaUrl: legacyBriefUrl(layout, item.secondaryCtaUrl),
       imageSrc,
       imageAlt: media?.alt?.[locale] || fallbackMedia.alt[locale],
+      isVideo: isVideoMediaReference(imageSrc),
       hasCustomMedia: Boolean(customRef),
       imageWidth: media?.width,
       imageHeight: media?.height,
       hidden: (item.elements ?? []).filter((element) => element.hidden).map((element) => element.key),
       texts,
       images,
+      imageDimensions,
     }
   })
 }

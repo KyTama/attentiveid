@@ -8,9 +8,11 @@ node_modules/
 .agents/
 .claude/
 .cursor/
+.docs/
 .docs/*
-!.docs/principles/
-!.docs/common-issues/
+# !.docs/principles/
+# !.docs/common-issues/
+tasks/
 .kiro/
 .planning/
 .github/copilot-instructions.md
@@ -27,6 +29,7 @@ GEMINI.md
 
 # Local workspace and migration utilities
 .local/
+scripts/sync-vps-public.sh
 attentiveid.code-workspace
 convert-yml.js
 assign_plane_modules.js

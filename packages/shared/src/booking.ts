@@ -51,6 +51,9 @@ export const BOOKING_WHATSAPP_NUMBERS = {
   pusat: '6285156410912',
 } as const
 
+/** true = all WhatsApp confirmations go to the Pusat number, whatever the branch or psychologist. */
+export const BOOKING_WHATSAPP_PUSAT_ONLY = true
+
 export const BOOKING_TRANSITIONS: Record<BookingStatus, readonly BookingStatus[]> = {
   pending: ['confirmed', 'cancelled'],
   confirmed: ['in_session', 'cancelled'],
@@ -816,6 +819,9 @@ export function resolveBookingWhatsAppRouting(input: {
   availableMalang?: boolean
   primaryBranch?: PracticeBranch | null
 }): { target: 'malang' | 'pusat'; whatsappNumber: string } {
+  // Decision 2026-12-15 (Nico): every booking's WhatsApp goes to the Pusat number. Set to false to bring Malang routing back.
+  if (BOOKING_WHATSAPP_PUSAT_ONLY) return { target: 'pusat', whatsappNumber: BOOKING_WHATSAPP_NUMBERS.pusat }
+
   const normalizedBranch = normalizeBookingBranch(input.location)
 
   if (input.mode === 'offline' && normalizedBranch === 'malang') {

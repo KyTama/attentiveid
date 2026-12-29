@@ -19,6 +19,7 @@ export interface UserRow {
     psychologistId: string | null;
     lastLoginAt: string | null;
     idleTimeoutMinutes?: number;
+    permissions?: Record<string, string>;
     createdAt: string;
     updatedAt: string;
 }
@@ -62,6 +63,7 @@ export const sanitizeUserDto = (row: UserRow): UserDto => ({
     status: row.status,
     psychologistId: row.psychologistId,
     lastLoginAt: row.lastLoginAt,
+    ...(row.role === 'custom' ? { permissions: row.permissions ?? {} } : {}),
     ...(row.idleTimeoutMinutes === undefined ? {} : { idleTimeoutMinutes: row.idleTimeoutMinutes }),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt

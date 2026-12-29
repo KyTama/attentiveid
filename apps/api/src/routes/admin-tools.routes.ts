@@ -1,3 +1,4 @@
+import { moveBookingLinks } from '@attentiveid/shared'
 import { Elysia, t } from 'elysia'
 import {
   BOT_USER_AGENT,
@@ -157,7 +158,7 @@ export const createAdminToolsRoutes = (dependencies: AdminToolsRoutesDependencie
     }, { detail: { tags: ['Share previews'], summary: 'Meta-tag page for link-preview crawlers' } })
     .get('/api/content/site-settings', async ({ set }: any) => {
       set.headers['cache-control'] = 'public, max-age=60'
-      return { status: 'success', settings: await repository.getSiteSettings() }
+      return { status: 'success', settings: moveBookingLinks(await repository.getSiteSettings()) }
     }, { detail: { tags: ['Site settings'], summary: 'Floating bar and browser tab settings' } })
     .post('/api/content/track', async ({ body, headers }: any) => {
       const path = normalizeTrackedPath(body?.path)

@@ -9,7 +9,7 @@ interface UserAccount {
   id: string
   email: string
   name: string
-  role: 'superadmin' | 'admin' | 'psychologist'
+  role: 'superadmin' | 'admin' | 'psychologist' | 'custom'
   status: 'active' | 'suspended'
   psychologistId: string | null
   psychologistName: string | null
@@ -28,7 +28,7 @@ export function UsersManagementPage() {
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('')
-  const [roleFilter, setRoleFilter] = useState<'all' | 'superadmin' | 'admin' | 'psychologist'>('all')
+  const [roleFilter, setRoleFilter] = useState<'all' | 'superadmin' | 'admin' | 'psychologist' | 'custom'>('all')
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all')
 
   // Modals
@@ -154,7 +154,7 @@ export function UsersManagementPage() {
       })
       const json = await res.json()
       if (res.ok && json.status === 'success') {
-        setFeedback({ type: 'success', message: 'Staff baru berhasil ditambahkan!' })
+        setFeedback({ type: 'success', message: newRole === 'psychologist' ? 'Psikolog baru ditambahkan dengan akses Laporan MHCU saja.' : 'Staff baru berhasil ditambahkan!' })
         setIsAddModalOpen(false)
         // Reset form
         setNewName('')
@@ -294,13 +294,14 @@ export function UsersManagementPage() {
         <div className="flex items-center gap-2 w-full sm:w-auto">
           <select
             value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value as 'all' | 'superadmin' | 'admin' | 'psychologist')}
+            onChange={(e) => setRoleFilter(e.target.value as 'all' | 'superadmin' | 'admin' | 'psychologist' | 'custom')}
             className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-gold-500/20"
           >
             <option value="all">Semua Role</option>
             <option value="superadmin">Superadmin</option>
             <option value="admin">Administrator</option>
             <option value="psychologist">Psikolog</option>
+            <option value="custom">Custom</option>
           </select>
 
           <select
@@ -507,6 +508,11 @@ export function UsersManagementPage() {
                       {/* only a superadmin can create another superadmin (the server enforces this too) */}
                       {currentUser?.role === 'superadmin' && <option value="superadmin">Superadmin</option>}
                     </select>
+                    {newRole === 'psychologist' && (
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        Akun psikolog baru hanya mendapat Overview, Laporan MHCU, dan Pengaturan Akun. Super admin bisa menambah akses di Peran &amp; Akses.
+                      </p>
+                    )}
                   </div>
 
                   {newRole === 'psychologist' && (

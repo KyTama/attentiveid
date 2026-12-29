@@ -146,26 +146,13 @@ describe('Booking Domain Contract (packages/shared/src/booking.ts)', () => {
     expect(getEarliestBookingDateWib(atCutoff)).toBe('2026-11-17')
   })
 
-  test('routes WhatsApp target to Malang branch or Pusat clinic number', () => {
-    expect(resolveBookingWhatsAppRouting({
-      mode: 'offline',
-      location: 'malang',
-      psychChoice: 'recommended',
-    })).toEqual({ target: 'malang', whatsappNumber: BOOKING_WHATSAPP_NUMBERS.malang })
-
-    expect(resolveBookingWhatsAppRouting({
-      mode: 'online',
-      location: null,
-      psychChoice: 'self',
-      availableMalang: true,
-    })).toEqual({ target: 'malang', whatsappNumber: BOOKING_WHATSAPP_NUMBERS.malang })
-
-    expect(resolveBookingWhatsAppRouting({
-      mode: 'online',
-      location: null,
-      psychChoice: 'recommended',
-      availableMalang: true,
-    })).toEqual({ target: 'pusat', whatsappNumber: BOOKING_WHATSAPP_NUMBERS.pusat })
+  test('sends every WhatsApp confirmation to the Pusat number, even for Malang bookings', () => {
+    expect(BOOKING_WHATSAPP_NUMBERS.pusat).toBe('6285156410912')
+    const pusat = { target: 'pusat', whatsappNumber: '6285156410912' }
+    expect(resolveBookingWhatsAppRouting({ mode: 'offline', location: 'malang', psychChoice: 'recommended' })).toEqual(pusat)
+    expect(resolveBookingWhatsAppRouting({ mode: 'online', location: null, psychChoice: 'self', availableMalang: true })).toEqual(pusat)
+    expect(resolveBookingWhatsAppRouting({ mode: 'online', location: null, psychChoice: 'recommended', availableMalang: true })).toEqual(pusat)
+    expect(resolveBookingWhatsAppRouting({ mode: 'online', location: null, psychChoice: 'previous', primaryBranch: 'malang' })).toEqual(pusat)
   })
 
   test('enforces strict booking status transition table', () => {

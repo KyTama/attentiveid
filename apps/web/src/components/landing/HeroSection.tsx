@@ -12,7 +12,7 @@ export function HeroSection() {
         {t("hero.tagline")}
       </p>
       <Button asChild className="mt-8 btn-primary">
-        <a href="https://booking.attentiveid.com/" target="_blank" rel="noopener noreferrer">
+        <a href="https://attentiveid.com/booking" target="_blank" rel="noopener noreferrer">
           {t("cta.button")}
         </a>
       </Button>

@@ -5,6 +5,8 @@
  * option lists and validation rules cannot drift apart.
  */
 
+import { planIntentLabel, type FreeSessionLang, type FreeSessionPlanIntent } from './free-session-plan'
+
 export const FREE_SESSION_KELUHAN_OPTIONS = [
   { id: 'stres', label: 'Stres / burnout' },
   { id: 'cemas', label: 'Cemas / panik' },
@@ -23,7 +25,7 @@ export const FREE_SESSION_KELUHAN_OPTIONS = [
 export const FREE_SESSION_GENDER_OPTIONS = [
   { id: 'perempuan', label: 'Perempuan' },
   { id: 'laki-laki', label: 'Laki-laki' },
-  { id: 'lainnya', label: 'Lainnya / Tidak ingin menjawab' },
+  { id: 'lainnya', label: 'Lainnya' },
 ] as const
 
 export type FreeSessionKeluhanId = typeof FREE_SESSION_KELUHAN_OPTIONS[number]['id']
@@ -32,7 +34,7 @@ export type FreeSessionGenderId = typeof FREE_SESSION_GENDER_OPTIONS[number]['id
 export const FREE_SESSION_MAX_DETAIL_LENGTH = 500
 export const FREE_SESSION_MIN_AGE = 15
 export const FREE_SESSION_MAX_AGE = 99
-export const FREE_SESSION_BOOKING_URL = 'https://booking.attentiveid.com'
+export const FREE_SESSION_BOOKING_URL = 'https://attentiveid.com/booking'
 
 /** A validated submission, ready to store. `phone` is digits only. */
 export interface FreeSessionSubmission {
@@ -72,8 +74,8 @@ const asString = (value: unknown): string => (typeof value === 'string' ? value 
 
 /**
  * Validates raw form input. Mirrors the rules of the original PHP form:
- * new users only, name >= 2 chars, age 15-99, WhatsApp 9-15 digits, optional
- * email/gender, a closed list of complaints, and explicit consent.
+ * new users only, name >= 2 chars, age 15-99, WhatsApp 9-15 digits, required
+ * email, optional gender, a closed list of complaints, and explicit consent.
  */
 export const validateFreeSessionSubmission = (input: unknown): FreeSessionValidationResult => {
   const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
@@ -106,8 +108,8 @@ export const validateFreeSessionSubmission = (input: unknown): FreeSessionValida
   }
 
   const email = asString(raw.email).trim()
-  if (email !== '' && (email.length > 120 || !EMAIL_PATTERN.test(email))) {
-    errors.email = 'Alamat email tidak valid.'
+  if (email === '' || email.length > 120 || !EMAIL_PATTERN.test(email)) {
+    errors.email = 'Mohon isi alamat email yang valid.'
   }
 
   const keluhan = asString(raw.keluhan)
@@ -158,6 +160,13 @@ export const buildFreeSessionWhatsAppUrl = (
 export interface FreeSessionRecord extends FreeSessionSubmission {
   id: string
   createdAt: string
+  planIntent?: FreeSessionPlanIntent | null
+  planGoal?: string | null
+  planSessions?: number | null
+  planFee?: number | null
+  planFeeReason?: string | null
+  planCommittedAt?: string | null
+  formLang?: FreeSessionLang | null
 }
 
 const normalizeName = (name: string) => name.trim().toLowerCase().replace(/\s+/g, ' ')
@@ -181,7 +190,7 @@ export const dedupeFreeSessionRecords = <T extends Pick<FreeSessionRecord, 'name
   return [...latest.values()].sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0))
 }
 
-const CSV_HEADER = [
+export const FREE_SESSION_REPORT_HEADERS = [
   'ID',
   'Timestamp',
   'Nama',
@@ -192,7 +201,39 @@ const CSV_HEADER = [
   'Keluhan (kode)',
   'Keluhan (label)',
   'Ceritakan lebih lanjut',
+  'Rencana lanjut',
+  'Tujuan',
+  'Perkiraan sesi lanjutan',
+  'Biaya per sesi lanjutan (Rp)',
+  'Alasan biaya',
+  'Komitmen',
+  'Bahasa',
 ] as const
+
+export const freeSessionPlanCells = (record: FreeSessionRecord): string[] => [
+  planIntentLabel(record.planIntent),
+  record.planGoal ?? '',
+  record.planSessions == null ? '' : String(record.planSessions),
+  record.planFee == null ? '' : String(record.planFee),
+  record.planFeeReason ?? '',
+  record.planCommittedAt ? 'Ya' : '',
+  (record.formLang ?? '').toUpperCase(),
+]
+
+export const freeSessionReportRows = (records: readonly FreeSessionRecord[]): (string | number)[][] =>
+  records.map((record) => [
+    record.id,
+    record.createdAt,
+    record.name,
+    record.age,
+    genderLabel(record.gender),
+    record.phone,
+    record.email ?? '',
+    record.keluhan,
+    keluhanLabel(record.keluhan) ?? '',
+    record.keluhanDetail ?? '',
+    ...freeSessionPlanCells(record),
+  ])
 
 // Spreadsheet apps execute cells that start with these characters as formulas.
 const neutralizeFormula = (value: string) => (/^[=+\-@\t\r]/.test(value) ? `'${value}` : value)
@@ -200,24 +241,9 @@ const csvCell = (value: string | number) => `"${neutralizeFormula(String(value))
 
 /** CSV (UTF-8 BOM so Excel reads Indonesian text correctly) for the admin report. */
 export const freeSessionRecordsToCsv = (records: readonly FreeSessionRecord[]): string => {
-  const lines = [CSV_HEADER.map(csvCell).join(',')]
-  for (const record of records) {
-    lines.push(
-      [
-        record.id,
-        record.createdAt,
-        record.name,
-        record.age,
-        genderLabel(record.gender),
-        record.phone,
-        record.email ?? '',
-        record.keluhan,
-        keluhanLabel(record.keluhan) ?? '',
-        record.keluhanDetail ?? '',
-      ]
-        .map(csvCell)
-        .join(','),
-    )
+  const lines = [FREE_SESSION_REPORT_HEADERS.map(csvCell).join(',')]
+  for (const row of freeSessionReportRows(records)) {
+    lines.push(row.map(csvCell).join(','))
   }
   return `﻿${lines.join('\r\n')}\r\n`
 }

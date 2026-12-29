@@ -22,6 +22,7 @@ import { EmailChatsPage } from './pages/dashboard/EmailChatsPage'
 import { EmailContactsPage } from './pages/dashboard/EmailContactsPage'
 import { EmailSendPage } from './pages/dashboard/EmailSendPage'
 import { UpdateLogPage } from './pages/dashboard/UpdateLogPage'
+import { AdTrackerPage } from './pages/dashboard/AdTrackerPage'
 import { LetThereBeLightPage } from './pages/LetThereBeLightPage'
 import { PageViewTracker } from './components/common/PageViewTracker'
 import { BrowserTabManager } from './components/common/BrowserTabManager'
@@ -45,6 +46,8 @@ import { SciBriefPage } from './pages/SciBriefPage'
 import { SciBriefDetailPage } from './pages/SciBriefDetailPage'
 import { BookingPage } from './pages/BookingPage'
 import { captureAttribution } from './features/booking/attribution'
+import { fromGoogleAd, loadGoogleTag } from './features/tracking/google-tag'
+import { BookingThankYouPage } from './pages/BookingThankYouPage'
 import { DashboardOverviewPage } from './pages/dashboard/DashboardOverviewPage'
 import { LandingCmsPage } from './pages/dashboard/LandingCmsPage'
 import { TestimonialsCmsPage } from './pages/dashboard/TestimonialsCmsPage'
@@ -52,12 +55,17 @@ import { PsychologistsCmsPage } from './pages/dashboard/PsychologistsCmsPage'
 import { ArticlesCmsPage } from './pages/dashboard/ArticlesCmsPage'
 import { PsychologistProfileSelfPage } from './pages/dashboard/PsychologistProfileSelfPage'
 import { UsersManagementPage } from './pages/dashboard/UsersManagementPage'
+import { MhcuLaporanPage } from './pages/dashboard/MhcuLaporanPage'
+import { RolesAccessPage } from './pages/dashboard/RolesAccessPage'
 import { FreeSessionCmsPage } from './pages/dashboard/FreeSessionCmsPage'
 import { BookingsCmsPage } from './pages/dashboard/BookingsCmsPage'
 import { SciBriefCmsPage } from './pages/dashboard/SciBriefCmsPage'
 import { TeamCmsPage } from './pages/dashboard/TeamCmsPage'
 import { LabCmsPage } from './pages/dashboard/LabCmsPage'
 import { LaboratoryPage } from './pages/LaboratoryPage'
+import { MeasureRequestPage } from './pages/MeasureRequestPage'
+import { MeasureDownloadPage } from './pages/MeasureDownloadPage'
+import { MeasuresCmsPage } from './pages/dashboard/MeasuresCmsPage'
 import { ExperimentalFormsPage } from './pages/dashboard/ExperimentalPages'
 import { SystemMapPage } from './pages/dashboard/SystemMapPage'
 import { EXPERIMENTAL_EMAILS } from './features/experimental/access'
@@ -99,16 +107,21 @@ export function AppRoutes({
           <Route path="assessments/payment" element={<AssessmentPaymentPage />} />
           {/* The form itself is a standalone page the web server serves; this keeps the address working in development. */}
           <Route path="assessments/mhcu" element={<StaticFormRedirect to="/assessments-static/mhcu.html" />} />
+          {/* Reached by its address only; no page links to it. */}
+          <Route path="mhcu-laporan" element={<StaticFormRedirect to={`/assessments-static/mhcu-laporan.html${window.location.search}`} />} />
           <Route path="assessments/goal-compass" element={<StaticFormRedirect to="/assessments-static/gsc.html" />} />
           <Route path="assessments/goal-compass/konselor" element={<StaticFormRedirect to={`/assessments-static/gsc-konselor.html${window.location.hash}`} />} />
           <Route path="let-there-be-light" element={<LetThereBeLightPage />} />
           <Route path="sci-brief" element={<SciBriefPage />} />
           <Route path="sci-brief/:slug" element={<SciBriefDetailPage />} />
           <Route path="laboratory" element={<LaboratoryPage />} />
+          <Route path="alat-ukur/unduh" element={<MeasureDownloadPage />} />
+          <Route path="alat-ukur/:slug" element={<MeasureRequestPage />} />
         </Route>
 
         {/* Native Consultation Booking Wizard (No Public Navbar/Footer Chrome) */}
         <Route path="/booking" element={<BookingPage />} />
+        <Route path="/booking/thank-you" element={<BookingThankYouPage />} />
 
         {/* Obscured Staff Authentication Gate (Decommissioned /login) */}
         <Route path="portal-gate" element={<LoginPage />} />
@@ -118,12 +131,13 @@ export function AppRoutes({
         <Route
           path="dashboard"
           element={
-            <ProtectedRoute allowedRoles={['admin', 'psychologist']}>
+            <ProtectedRoute allowedRoles={['admin', 'psychologist']} shell>
               <DashboardLayout />
             </ProtectedRoute>
           }
         >
           <Route index element={<DashboardOverviewPage />} />
+          <Route path="mhcu-laporan" element={<MhcuLaporanPage />} />
           <Route
             path="landing"
             element={
@@ -185,6 +199,22 @@ export function AppRoutes({
             element={
               <ProtectedRoute allowedRoles={['admin']}>
                 <LabCmsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="measures"
+            element={
+              <ProtectedRoute allowedRoles={['admin']}>
+                <MeasuresCmsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="test-tracking"
+            element={
+              <ProtectedRoute allowedRoles={['admin']}>
+                <AdTrackerPage />
               </ProtectedRoute>
             }
           />
@@ -315,6 +345,14 @@ export function AppRoutes({
             }
           />
           <Route
+            path="roles"
+            element={
+              <ProtectedRoute allowedRoles={['superadmin']}>
+                <RolesAccessPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
             path="free-session"
             element={
               <ProtectedRoute allowedRoles={['admin']} allowedEmails={EXPERIMENTAL_EMAILS}>
@@ -396,6 +434,8 @@ function App() {
 
   useEffect(() => {
     captureAttribution()
+    // A visit from a Google ad: load the tag on the landing page too, so a later booking can be tied to the click.
+    if (fromGoogleAd(window.location.search) && !window.location.pathname.startsWith('/dashboard')) void loadGoogleTag()
   }, [])
 
   useEffect(() => {

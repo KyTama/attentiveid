@@ -1,3 +1,4 @@
+import { BOOKING_URL } from '@attentiveid/shared'
 import { motion } from 'framer-motion'
 import { Building2, CalendarCheck2, CalendarClock, Car, ExternalLink, MapPin, Navigation, ShieldCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -12,7 +13,7 @@ import {
 } from '@/features/content/landing-content-context'
 
 const REASSURANCE_ICONS = [ShieldCheck, Car, Building2, MapPin] as const
-const DEFAULT_BOOKING_URL = 'https://booking.attentiveid.com/'
+const DEFAULT_BOOKING_URL = BOOKING_URL
 
 interface ResolvedLocationBranch {
   id: string

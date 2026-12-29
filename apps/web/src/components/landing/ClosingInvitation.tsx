@@ -1,3 +1,4 @@
+import { BOOKING_URL } from '@attentiveid/shared'
 import { motion } from 'framer-motion'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
@@ -54,7 +55,7 @@ export function ClosingInvitation() {
 
   const eyebrow = managed?.section.eyebrow?.[managed.locale]
   const bookingCta = managed?.section.bookingCta?.[managed.locale] ?? t('intakeDialog.title')
-  const bookingCtaUrl = sanitizeCmsHref(managed?.section.bookingCtaUrl, 'https://booking.attentiveid.com/')
+  const bookingCtaUrl = sanitizeCmsHref(managed?.section.bookingCtaUrl, BOOKING_URL)
   const primaryCta = managed?.section.primaryCta[managed.locale] ?? t('homepage.closing.primaryAction')
   const primaryCtaUrl = sanitizeCmsHref(managed?.section.primaryCtaUrl, '/psychologists')
   const contactLabel = managed?.section.contact[managed.locale] ?? t('homepage.closing.secondaryAction')

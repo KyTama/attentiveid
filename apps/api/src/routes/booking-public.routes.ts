@@ -1,6 +1,7 @@
 import { Elysia } from 'elysia';
 import { validateBookingSubmission } from '@attentiveid/shared';
 import type { BookingRepository } from '../repositories/booking.repository';
+import type { BookingNoticeData } from '../services/booking-notice';
 
 export interface BookingRateLimit {
     max: number;
@@ -10,6 +11,8 @@ export interface BookingRateLimit {
 export interface BookingPublicRoutesDependencies {
     bookingRepository: Pick<BookingRepository, 'listBookingPsychologists' | 'createSubmission'>;
     triggerOutboxDrain?: () => Promise<unknown>;
+    /** E-mails the team about a new booking. */
+    notifyStaff?: (data: BookingNoticeData) => Promise<void>;
     rateLimit?: BookingRateLimit;
     now?: () => number;
 }
@@ -96,6 +99,9 @@ export const createBookingPublicRoutes = (dependencies: BookingPublicRoutesDepen
                     console.error('[booking-outbox] Async trigger error:', error);
                 });
             }
+
+            // Not awaited: the visitor's booking is saved whether or not the mail goes out.
+            void dependencies.notifyStaff?.({ ...validation.value, bookingCode: created.bookingCode, totalRate: created.totalRate });
 
             set.status = 201;
             return {

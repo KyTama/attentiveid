@@ -3,13 +3,12 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
-  MapPin,
-  PawPrint,
   Sparkles,
 } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
+import { HIGHLIGHT_VIDEO_MAX_DURATION_SECONDS } from '@attentiveid/shared'
 import { INTERACTIVE_SPRING } from '@/lib/motion'
 import {
   isExternalCmsHref,
@@ -19,6 +18,7 @@ import {
   useLandingSection,
 } from '@/features/content/landing-content-context'
 import { getHeroStepsGridLayout, resolveHeroSlides, type ResolvedHeroSlide } from '@/features/content/hero-slides'
+import { HERO_SLIDE_ICON_COMPONENTS } from '@/features/content/hero-slide-icons'
 import { useSciBriefHeroChips } from '@/features/sci-brief/use-hero-chips'
 import { HeroSlideVisual } from './HeroSlideVisual'
 import { useCampaignDock } from './use-campaign-dock'
@@ -274,10 +274,20 @@ function SlideMiddleDetails({ slide, isId }: { slide: ResolvedHeroSlide; isId: b
   const portalChips = useSciBriefHeroChips(slide.layout === 'scientific-brief', isId)
   const chips = portalChips ?? slide.chips
   const show = (key: string) => !slide.hidden.includes(key)
+  const DetailIcon = slide.detailIcon !== 'none' ? HERO_SLIDE_ICON_COMPONENTS[slide.detailIcon] : null
+
   if (slide.layout === 'practice' && slide.location && show('location')) {
     return (
       <div className="mt-4 flex items-center gap-2 text-[13.5px] text-[#7B8496]">
-        <MapPin size={15} className="shrink-0 text-[#C08A2C]" />
+        {DetailIcon && (
+          <DetailIcon
+            size={15}
+            className="shrink-0 text-[#C08A2C]"
+            aria-hidden="true"
+            data-testid="hero-detail-icon"
+            data-icon={slide.detailIcon}
+          />
+        )}
         <span>{slide.location}</span>
       </div>
     )
@@ -286,7 +296,15 @@ function SlideMiddleDetails({ slide, isId }: { slide: ResolvedHeroSlide; isId: b
   if (slide.layout === 'pet-garden' && slide.note && show('note')) {
     return (
       <div className="mt-4 flex w-fit max-w-[470px] items-center gap-2.5 rounded-xl border border-[#E8E1D5] bg-white px-3.5 py-2.5 text-[13.5px] text-[#7B8496]">
-        <PawPrint size={16} className="shrink-0 text-[#C08A2C]" />
+        {DetailIcon && (
+          <DetailIcon
+            size={16}
+            className="shrink-0 text-[#C08A2C]"
+            aria-hidden="true"
+            data-testid="hero-detail-icon"
+            data-icon={slide.detailIcon}
+          />
+        )}
         <span>{slide.note}</span>
       </div>
     )
@@ -363,7 +381,17 @@ function SlideMiddleDetails({ slide, isId }: { slide: ResolvedHeroSlide; isId: b
 }
 
 /** One slide: the copy on the left, the picture on the right. Used by the homepage and by the editor preview. */
-export function HeroSlideBody({ slide, isId, preview }: { slide: ResolvedHeroSlide; isId: boolean; preview?: boolean }) {
+export function HeroSlideBody({
+  slide,
+  isId,
+  preview,
+  onVideoDurationChange,
+}: {
+  slide: ResolvedHeroSlide
+  isId: boolean
+  preview?: boolean
+  onVideoDurationChange?: (durationSeconds: number) => void
+}) {
   // The editor preview must not add a second page heading to the portal.
   const Heading = preview ? 'p' : 'h1'
   return (
@@ -413,7 +441,12 @@ export function HeroSlideBody({ slide, isId, preview }: { slide: ResolvedHeroSli
 
               {/* Right Column: Arch Visual Composition (first on mobile) */}
               <div className="order-first lg:order-last">
-                <HeroSlideVisual slide={slide} isId={isId} isActive />
+                <HeroSlideVisual
+                  slide={slide}
+                  isId={isId}
+                  isActive
+                  onVideoDurationChange={preview ? undefined : onVideoDurationChange}
+                />
               </div>
     </>
   )
@@ -430,6 +463,7 @@ export function HomepageHero() {
   const [activeSlide, setActiveSlide] = useState(0)
   const [isPaused, setIsPaused] = useState(false)
   const [announcement, setAnnouncement] = useState('')
+  const [videoDurationsMs, setVideoDurationsMs] = useState<Record<string, number>>({})
   const pointerStartX = useRef<number | null>(null)
   const elapsedMsRef = useRef(0)
   const progressScale = useMotionValue(0)
@@ -452,6 +486,15 @@ export function HomepageHero() {
   const resolvedActiveSlide = managedContext?.activeHeroSlideIndex ?? activeSlide
   const safeActiveIndex = Math.max(0, Math.min(resolvedActiveSlide, slidesToRender.length - 1))
   const currentSlide = slidesToRender[safeActiveIndex]
+
+  const activeVideoMs = currentSlide.isVideo ? videoDurationsMs[currentSlide.imageSrc] : undefined
+  const effectiveAutoplayMs =
+    activeVideoMs !== undefined
+      ? Math.min(
+          HIGHLIGHT_VIDEO_MAX_DURATION_SECONDS * 1000,
+          Math.max(SLIDE_AUTOPLAY_MS, Math.ceil(activeVideoMs)),
+        )
+      : SLIDE_AUTOPLAY_MS
 
   const goToSlide = useCallback(
     (nextIndex: number, announce = true) => {
@@ -495,9 +538,9 @@ export function HomepageHero() {
       const delta = Math.max(0, Math.min(now - lastTick, 250))
       lastTick = now
       elapsedMsRef.current += delta
-      const ratio = Math.min(1, elapsedMsRef.current / SLIDE_AUTOPLAY_MS)
+      const ratio = Math.min(1, elapsedMsRef.current / effectiveAutoplayMs)
       progressScale.set(ratio)
-      if (elapsedMsRef.current >= SLIDE_AUTOPLAY_MS) {
+      if (elapsedMsRef.current >= effectiveAutoplayMs) {
         goToSlide(safeActiveIndex + 1, false)
         return
       }
@@ -506,7 +549,7 @@ export function HomepageHero() {
 
     frameId = window.requestAnimationFrame(step)
     return () => window.cancelAnimationFrame(frameId)
-  }, [safeActiveIndex, isPaused, shouldReduceMotion, slidesToRender.length, goToSlide, progressScale])
+  }, [safeActiveIndex, isPaused, shouldReduceMotion, slidesToRender.length, goToSlide, progressScale, effectiveAutoplayMs])
 
   // Featured Campaigns & Portals
   const customCampaigns = (managed?.section as any)?.campaigns
@@ -547,7 +590,7 @@ export function HomepageHero() {
       title: t('homepage.campaigns.booking.title'),
       description: t('homepage.campaigns.booking.description'),
       cta: t('homepage.campaigns.booking.cta'),
-      url: 'https://booking.attentiveid.com/',
+      url: 'https://attentiveid.com/booking',
     },
   ]
 
@@ -679,7 +722,16 @@ export function HomepageHero() {
               transition={{ duration: 0.3, ease: SLIDE_EASE }}
               className="grid h-full grid-cols-1 lg:h-[640px] lg:grid-cols-[45%_55%]"
             >
-              <HeroSlideBody slide={currentSlide} isId={isId} />
+              <HeroSlideBody
+                slide={currentSlide}
+                isId={isId}
+                onVideoDurationChange={(sec) => {
+                  const ms = Math.round(sec * 1000)
+                  setVideoDurationsMs((prev) =>
+                    prev[currentSlide.imageSrc] === ms ? prev : { ...prev, [currentSlide.imageSrc]: ms }
+                  )
+                }}
+              />
             </motion.div>
           </div>
 

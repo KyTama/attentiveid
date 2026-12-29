@@ -63,12 +63,14 @@ export interface SheetRowInput {
 /** Folder for the web team's own material; "Update Request" is its first sub-folder. */
 export const WEBDEV_FOLDER = 'Web App Development'
 export const REQUEST_FOLDER = 'Update Request'
+/** Where files attached to entries of the portal's update history are copied (beside "Update Request"). */
+export const HISTORY_FOLDER = 'Update History'
 
 export interface DriveRequests {
     /** Creates "Web App Development / Update Request" when missing and returns the inner folder's id. */
     ensureRequestFolder(): Promise<string>
     /** Saves one request into its own folder under the month it arrived in, or into `folderId` when it already has one. */
-    saveRequest(input: { folderName: string; at: Date; files: ReportFile[]; folderId?: string }): Promise<{ folderId: string }>
+    saveRequest(input: { folderName: string; at: Date; files: ReportFile[]; folderId?: string; section?: string }): Promise<{ folderId: string }>
     /** Rewrites a whole sheet in "Update Request", so it always mirrors what the website holds. */
     replaceRequestSheet(input: { title: string; tab: string; rows: string[][] }): Promise<{ spreadsheetId: string }>
     /** Reads the rows under the header of a sheet in "Update Request", creating it with the header when missing. Never changes rows. */
@@ -275,8 +277,10 @@ export const createDriveReports = (config: DriveReportsConfig, rawFetch: Fetcher
                 return { folderId: input.folderId }
             }
             const { year, month } = jakartaYearMonth(input.at)
-            const base = `/${WEBDEV_FOLDER}/${REQUEST_FOLDER}`
-            const monthId = await ensureFolder(`${year}-${month}`, await requestFolderId(), `${base}/${year}-${month}`)
+            const section = input.section ?? REQUEST_FOLDER
+            const base = `/${WEBDEV_FOLDER}/${section}`
+            const sectionId = section === REQUEST_FOLDER ? await requestFolderId() : await ensureFolder(section, await webDevId(), base)
+            const monthId = await ensureFolder(`${year}-${month}`, sectionId, `${base}/${year}-${month}`)
             const folderId = await ensureFolder(input.folderName, monthId, `${base}/${year}-${month}/${input.folderName}`)
             for (const file of input.files) await upload(file, folderId)
             return { folderId }

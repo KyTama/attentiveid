@@ -1,5 +1,5 @@
 {
-  "id": "6c308b36-1c1e-493b-9e6b-cc4b831b798b",
+  "id": "f787a327-af8f-4e9c-9189-8821ca192fc6",
   "prevId": "7a5875ed-b5b7-4a57-9d48-052c11214b37",
   "version": "7",
   "dialect": "postgresql",
@@ -4335,12 +4335,6 @@
           "notNull": true,
           "default": "'draft'"
         },
-        "section_order": {
-          "name": "section_order",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -4658,12 +4652,6 @@
           "notNull": true,
           "default": true
         },
-        "extra": {
-          "name": "extra",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -4718,11 +4706,11 @@
       "checkConstraints": {
         "landing_sections_position_range": {
           "name": "landing_sections_position_range",
-          "value": "\"landing_sections\".\"position\" between 0 and 9"
+          "value": "\"landing_sections\".\"position\" between 0 and 8"
         },
         "landing_sections_key_position_match": {
           "name": "landing_sections_key_position_match",
-          "value": "\n        case \"landing_sections\".\"key\"::text\n            when 'hero' then 0\n            when 'supportExplorer' then 1\n            when 'carePromise' then 2\n            when 'featuredPsychologists' then 3\n            when 'careJourney' then 4\n            when 'clientStories' then 5\n            when 'consultationReassurance' then 6\n            when 'frequentlyAskedQuestions' then 7\n            when 'closingInvitation' then 8\n            when 'ourLocations' then 9\n        end = \"landing_sections\".\"position\"\n    "
+          "value": "\n        case \"landing_sections\".\"key\"\n            when 'hero' then 0\n            when 'supportExplorer' then 1\n            when 'carePromise' then 2\n            when 'featuredPsychologists' then 3\n            when 'careJourney' then 4\n            when 'clientStories' then 5\n            when 'consultationReassurance' then 6\n            when 'frequentlyAskedQuestions' then 7\n            when 'closingInvitation' then 8\n        end = \"landing_sections\".\"position\"\n    "
         }
       },
       "isRLSEnabled": false
@@ -6476,6 +6464,88 @@
       },
       "isRLSEnabled": false
     },
+    "public.update_log_edits": {
+      "name": "update_log_edits",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "commit_id": {
+          "name": "commit_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "at": {
+          "name": "at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "detail": {
+          "name": "detail",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "removed": {
+          "name": "removed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "update_log_edits_commit_idx": {
+          "name": "update_log_edits_commit_idx",
+          "columns": [
+            {
+              "expression": "commit_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.user_refresh_tokens": {
       "name": "user_refresh_tokens",
       "schema": "",
@@ -6794,8 +6864,7 @@
         "clientStories",
         "consultationReassurance",
         "frequentlyAskedQuestions",
-        "closingInvitation",
-        "ourLocations"
+        "closingInvitation"
       ]
     },
     "public.media_lifecycle_status": {

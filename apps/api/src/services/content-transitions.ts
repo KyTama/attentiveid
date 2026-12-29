@@ -1,6 +1,7 @@
 import { and, eq, max, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import {
+    inferMediaMimeType,
     normalizeLandingContentMutation,
     validateArticleDraftMutation,
     validateLandingContentMutation,
@@ -755,7 +756,7 @@ export const createDrizzleContentTransitionDatabase = (
                                 height: media.height ?? fallbackHeight,
                                 altId: media.alt?.id ?? '',
                                 altEn: media.alt?.en ?? '',
-                                mimeType: 'image/webp',
+                                mimeType: inferMediaMimeType(media.reference),
                                 lifecycle: 'active'
                             })
                             .returning({ id: schema.mediaObjects.id });

@@ -1,4 +1,4 @@
-import type { FreeSessionField } from '@attentiveid/shared'
+import type { FreeSessionField, FreeSessionPlanField, FreeSessionPlanPayload } from '@attentiveid/shared'
 
 export type FreeSessionFormValues = {
   eligible: '' | 'baru' | 'lama'
@@ -15,10 +15,11 @@ export type FreeSessionFormValues = {
 }
 
 export type FreeSessionFieldErrors = Partial<Record<FreeSessionField, string>>
+export type FreeSessionPlanErrors = Partial<Record<FreeSessionPlanField, string>>
 
 export type FreeSessionSubmitResult =
   | { status: 'success' }
-  | { status: 'invalid'; errors: FreeSessionFieldErrors }
+  | { status: 'invalid'; errors: FreeSessionFieldErrors; planErrors?: FreeSessionPlanErrors }
   | { status: 'rateLimited'; message: string }
   | { status: 'duplicate'; message: string }
   | { status: 'failed' }
@@ -29,21 +30,27 @@ const apiBaseUrl = () =>
 export const FREE_SESSION_WHATSAPP_NUMBER =
   import.meta.env.VITE_FREE_SESSION_WA_NUMBER || '6285156410912'
 
-export async function submitFreeSession(values: FreeSessionFormValues): Promise<FreeSessionSubmitResult> {
+/** `plan` berisi jawaban halaman 2 dan 3 (rencana dan biaya sesi lanjutan). */
+export async function submitFreeSession(
+  values: FreeSessionFormValues,
+  plan?: FreeSessionPlanPayload,
+): Promise<FreeSessionSubmitResult> {
   try {
     const response = await fetch(`${apiBaseUrl()}/api/public/free-session`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(values),
+      body: JSON.stringify(plan ? { ...values, plan } : values),
     })
 
     if (response.ok) return { status: 'success' }
 
     const body = (await response.json().catch(() => null)) as
-      | { errors?: FreeSessionFieldErrors; message?: string }
+      | { errors?: FreeSessionFieldErrors; planErrors?: FreeSessionPlanErrors; message?: string }
       | null
 
-    if (response.status === 400 && body?.errors) return { status: 'invalid', errors: body.errors }
+    if (response.status === 400 && (body?.errors || body?.planErrors)) {
+      return { status: 'invalid', errors: body.errors ?? {}, planErrors: body.planErrors }
+    }
     if (response.status === 409) {
       return { status: 'duplicate', message: body?.message ?? 'Nama / nomor telepon sudah terdaftar.' }
     }

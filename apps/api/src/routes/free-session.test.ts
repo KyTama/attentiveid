@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'bun:test';
 import { Elysia } from 'elysia';
-import type { FreeSessionRecord, FreeSessionSubmission, UserDto } from '@attentiveid/shared';
+import type { FreeSessionPlan, FreeSessionRecord, FreeSessionSubmission, UserDto } from '@attentiveid/shared';
 import { createTokenService } from '../security/token-service';
 import type { FreeSessionRepository } from '../repositories/free-session.repository';
 import { createFreeSessionRoutes } from './free-session.routes';
 import type { FreeSessionSheetSync } from '../services/free-session-sheet-sync';
 import type { MailMessage } from '../services/mailer';
+import { readXlsx } from '../services/xlsx';
 
 const testJwtSecret = 'test-secret-key-must-be-at-least-32-bytes-long-for-hmac-sha256-security';
 
@@ -47,7 +48,7 @@ const validBody = {
     age: 24,
     gender: '',
     phone: '0812-3456-7890',
-    email: '',
+    email: 'nico@example.com',
     keluhan: 'cemas',
     keluhanDetail: '',
     agreed: true,
@@ -57,11 +58,13 @@ const validBody = {
 const createFixture = (options: { max?: number; seed?: FreeSessionRecord[]; sheetSync?: FreeSessionSheetSync; mail?: 'ok' | 'fail' | 'off' } = {}) => {
     const sent: MailMessage[] = [];
     const created: FreeSessionSubmission[] = [];
+    const createdPlans: Array<FreeSessionPlan | null | undefined> = [];
     const createdAtMs: number[] = [];
     const deleted: string[] = [];
     const repository: FreeSessionRepository = {
-        create: async (submission) => {
+        create: async (submission, plan) => {
             created.push(submission);
+            createdPlans.push(plan);
             createdAtMs.push(clock);
             return { id: `id-${created.length}` };
         },
@@ -94,7 +97,7 @@ const createFixture = (options: { max?: number; seed?: FreeSessionRecord[]; shee
             now: () => clock
         })
     );
-    return { app, created, sent, deleted, advance: (ms: number) => { clock += ms; } };
+    return { app, created, createdPlans, sent, deleted, advance: (ms: number) => { clock += ms; } };
 };
 
 const SOME_ID = '763f973a-dae7-4481-840a-f61501f81640';
@@ -120,7 +123,7 @@ describe('POST /api/public/free-session', () => {
             age: 24,
             gender: null,
             phone: '081234567890',
-            email: null,
+            email: 'nico@example.com',
             keluhan: 'cemas',
             keluhanDetail: null
         }]);
@@ -156,6 +159,110 @@ describe('POST /api/public/free-session', () => {
         expect((await post(app, { ...validBody, name: 'Person 6', phone: '081234560006' }, headers)).status).toBe(201);
         expect(created).toHaveLength(4);
     });
+
+    it('stores a valid 3-step plan and sends English visitor e-mail without leaking private notes', async () => {
+        const { app, created, createdPlans, sent } = createFixture();
+        const response = await post(app, {
+            ...validBody,
+            email: 'nico@example.com',
+            keluhanDetail: 'private detail note',
+            plan: {
+                intent: 'lanjut',
+                goal: 'Tidur lebih nyenyak dan kurangi overthinking',
+                sessions: 8,
+                fee: 300_000,
+                reason: 'Sesuai anggaran bulanan',
+                committed: true,
+                lang: 'en'
+            }
+        });
+        expect(response.status).toBe(201);
+        expect(created).toHaveLength(1);
+        expect(createdPlans[0]).toEqual({
+            intent: 'lanjut',
+            goal: 'Tidur lebih nyenyak dan kurangi overthinking',
+            plannedSessions: 8,
+            feePerSession: 300_000,
+            feeReason: 'Sesuai anggaran bulanan',
+            committed: true,
+            lang: 'en'
+        });
+        await settle();
+        const staff = sent.find((mail) => mail.to === 'staff@attentive.id')!;
+        expect(staff.subject).toBe('[Sesi Gratis] Pendaftar baru · Nico Testerson');
+        expect(staff.text).toContain('Rencana: Akan melanjutkan');
+        expect(staff.text).toContain('Tujuan: Tidur lebih nyenyak dan kurangi overthinking');
+        expect(staff.text).toContain('Perkiraan sesi: 8 sesi');
+        expect(staff.text).toContain('Usulan biaya/sesi: Rp300.000');
+        expect(staff.text).toContain('Alasan biaya: Sesuai anggaran bulanan');
+        expect(staff.text).toContain('Komitmen: Ya');
+        expect(staff.text).toContain('Bahasa: EN');
+
+        const visitor = sent.find((mail) => mail.to === 'nico@example.com')!;
+        expect(visitor.subject).toBe('We received your Free Session registration');
+        expect(visitor.text).toContain('WhatsApp');
+        expect(visitor.text).not.toContain('private detail note');
+        expect(visitor.text).not.toContain('Tidur lebih nyenyak');
+        expect(visitor.text).not.toContain('anggaran bulanan');
+    });
+
+    it('stores a satu single-session submission with cleared plan fields and regular-session staff subject', async () => {
+        const { app, createdPlans, sent } = createFixture();
+        const response = await post(app, {
+            ...validBody,
+            email: 'nico@example.com',
+            plan: {
+                intent: 'satu',
+                goal: 'Should be cleared',
+                sessions: 8,
+                fee: 200_000,
+                reason: 'Should be cleared',
+                committed: true,
+                lang: 'id'
+            }
+        });
+        expect(response.status).toBe(201);
+        expect(createdPlans[0]).toEqual({
+            intent: 'satu',
+            goal: null,
+            plannedSessions: null,
+            feePerSession: null,
+            feeReason: null,
+            committed: false,
+            lang: 'id'
+        });
+        await settle();
+        const staff = sent.find((mail) => mail.to === 'staff@attentive.id')!;
+        expect(staff.subject).toBe('[Sesi Gratis · 1 Sesi Reguler] Pendaftar baru · Nico Testerson');
+        expect(staff.text).toContain('SESI GRATIS · 1 SESI REGULER');
+        expect(staff.text).toContain('Rencana: Hanya satu sesi');
+        expect(staff.text).toContain('Bahasa: ID');
+        const visitor = sent.find((mail) => mail.to === 'nico@example.com')!;
+        expect(visitor.subject).toBe('Permintaan info sesi reguler Anda sudah kami terima');
+        expect(visitor.text).toContain('WhatsApp');
+    });
+
+    it('rejects an invalid plan payload with 400 and planErrors without storing anything', async () => {
+        const { app, created, createdPlans } = createFixture();
+        const response = await post(app, {
+            ...validBody,
+            plan: {
+                intent: 'lanjut',
+                goal: 'Bangun kebiasaan baru',
+                sessions: 6,
+                fee: 50_000,
+                reason: '',
+                committed: true,
+                lang: 'id'
+            }
+        });
+        expect(response.status).toBe(400);
+        const json: any = await response.json();
+        expect(json.errors).toEqual({});
+        expect(json.planErrors.reason).toBeDefined();
+        expect(created).toHaveLength(0);
+        expect(createdPlans).toHaveLength(0);
+    });
 });
 
 const record = (id: string, createdAt: string, name = 'Nico', phone = '0811'): FreeSessionRecord => ({
@@ -185,12 +292,14 @@ describe('admin free session report', () => {
         const { app } = createFixture({ seed });
         expect((await get(app, '/api/admin/free-session/submissions')).status).toBe(401);
         expect((await get(app, '/api/admin/free-session/export.csv')).status).toBe(401);
+        expect((await get(app, '/api/admin/free-session/export.xlsx')).status).toBe(401);
     });
 
     it('rejects non-admin roles', async () => {
         const { app } = createFixture({ seed });
         expect((await get(app, '/api/admin/free-session/submissions', psychologistToken)).status).toBe(403);
         expect((await get(app, '/api/admin/free-session/export.csv', psychologistToken)).status).toBe(403);
+        expect((await get(app, '/api/admin/free-session/export.xlsx', psychologistToken)).status).toBe(403);
     });
 
     it('lists deduplicated submissions with counts for admins', async () => {
@@ -213,6 +322,37 @@ describe('admin free session report', () => {
         const text = await response.text();
         expect(text.startsWith('﻿"ID"')).toBe(true);
         expect(text).toContain('"Sari"');
+    });
+
+    it('downloads the Excel (.xlsx) report with 17 columns and neutralized formulas for admins', async () => {
+        const xlsxSeed: FreeSessionRecord[] = [
+            {
+                ...record('x1', '2026-10-03T02:00:00.000Z', 'Sari', '0822'),
+                planIntent: 'lanjut',
+                planGoal: '=SUM(A1:A2)',
+                planSessions: 8,
+                planFee: 250_000,
+                planFeeReason: '+cmd',
+                planCommittedAt: '2026-10-03T02:00:00.000Z',
+                formLang: 'en'
+            }
+        ];
+        const { app } = createFixture({ seed: xlsxSeed });
+        const response = await get(app, '/api/admin/free-session/export.xlsx', adminToken);
+        expect(response.status).toBe(200);
+        expect(response.headers.get('content-type')).toContain('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        expect(response.headers.get('content-disposition')).toMatch(/attachment; filename="sesi-gratis-report-.*\.xlsx"/);
+        const buffer = Buffer.from(await response.arrayBuffer());
+        const sheets = readXlsx(buffer);
+        expect(sheets).toHaveLength(1);
+        expect(sheets[0]!.name).toBe('Sesi Gratis');
+        expect(sheets[0]!.rows[0]).toHaveLength(17);
+        expect(sheets[0]!.rows[1]![2]).toBe('Sari');
+        expect(sheets[0]!.rows[1]![10]).toBe('Akan melanjutkan');
+        expect(sheets[0]!.rows[1]![11]).toBe("'=SUM(A1:A2)");
+        expect(sheets[0]!.rows[1]![14]).toBe("'+cmd");
+        expect(sheets[0]!.rows[1]![15]).toBe('Ya');
+        expect(sheets[0]!.rows[1]![16]).toBe('EN');
     });
 });
 
@@ -277,28 +417,26 @@ describe('Google Sheet sync', () => {
 });
 
 describe('double submit guard', () => {
-    it('saves one row when the same person clicks twice at once or a moment later', async () => {
+    it('saves one row when the same person clicks twice concurrently', async () => {
         const { app, created } = createFixture();
         const [first, second] = await Promise.all([post(app, validBody), post(app, validBody)]);
         expect(first.status).toBe(201);
         expect(second.status).toBe(201);
         expect(created).toHaveLength(1);
-        expect((await post(app, validBody)).status).toBe(201);
-        expect(created).toHaveLength(1);
     });
 
-    it('says the name / phone number is already registered when it is used again later', async () => {
-        const { app, created, advance } = createFixture();
-        expect((await post(app, validBody)).status).toBe(201);
-        advance(60_000);
-        await new Promise((resolve) => setTimeout(resolve, 3100)); // the route remembers a sign-up for 3 s
-        // same phone written another way, even with another name
-        const response = await post(app, { ...validBody, name: 'Another Name', phone: '+62 812 3456 7890' });
-        expect(response.status).toBe(409);
-        const json = await response.json();
-        expect(json.code).toBe('already_registered');
-        expect(json.message).toContain('sudah terdaftar');
-        expect(created).toHaveLength(1);
+    it('allows sequential submissions with the same phone (+62 or 08), name, and email as separate rows', async () => {
+        const { app, created } = createFixture();
+        const first = await post(app, validBody);
+        expect(first.status).toBe(201);
+        const second = await post(app, validBody);
+        expect(second.status).toBe(201);
+        const third = await post(app, { ...validBody, phone: '+62 812 3456 7890' });
+        expect(third.status).toBe(201);
+        expect(created).toHaveLength(3);
+        expect(await first.json()).toEqual({ status: 'success', data: { id: 'id-1' } });
+        expect(await second.json()).toEqual({ status: 'success', data: { id: 'id-2' } });
+        expect(await third.json()).toEqual({ status: 'success', data: { id: 'id-3' } });
     });
 
     it('still saves a different person', async () => {
@@ -326,23 +464,25 @@ describe('free session e-mails', () => {
         expect(visitor.text).not.toContain('sulit tidur');
     });
 
-    it('only e-mails staff when the visitor left no address', async () => {
-        const { app, sent } = createFixture();
-        await post(app, validBody);
+    it('rejects a submission without an email address and sends no e-mails', async () => {
+        const { app, created, sent } = createFixture();
+        const response = await post(app, { ...validBody, email: '' });
+        expect(response.status).toBe(400);
+        const json: any = await response.json();
+        expect(json.errors.email).toBeTruthy();
         await settle();
-        expect(sent.map((mail) => mail.to)).toEqual(['staff@attentive.id']);
+        expect(created).toHaveLength(0);
+        expect(sent).toHaveLength(0);
     });
 
-    it('sends one set of e-mails for a double click, none for a refused repeat', { timeout: 10_000 }, async () => {
-        const { app, sent, advance } = createFixture();
+    it('sends one set of e-mails for a concurrent double click, and a new set for a subsequent submission', async () => {
+        const { app, sent } = createFixture();
         await Promise.all([post(app, validBody), post(app, validBody)]);
         await settle();
-        expect(sent).toHaveLength(1);
-        advance(60_000);
-        await new Promise((resolve) => setTimeout(resolve, 3100)); // the route remembers a sign-up for 3 s
-        expect((await post(app, validBody)).status).toBe(409);
+        expect(sent.map((mail) => mail.to).sort()).toEqual(['nico@example.com', 'staff@attentive.id']);
+        expect((await post(app, validBody)).status).toBe(201);
         await settle();
-        expect(sent).toHaveLength(1);
+        expect(sent).toHaveLength(4);
     });
 
     it('still saves the sign-up when e-mail is off or failing', async () => {

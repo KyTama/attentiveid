@@ -33,38 +33,48 @@ export const createFreeSessionSheetSync = (options: {
     onError?: (error: unknown) => void
 }): FreeSessionSheetSync => {
     let running: Promise<FreeSessionSyncResult> | null = null
+    let rerunRequested = false
 
     const run = async (): Promise<FreeSessionSyncResult> => {
         const { repository, config } = options
-        if (!config) {
-            const status = await repository.sheetStatus()
-            return { configured: false, synced: 0, pending: status.pending, failed: status.failed, error: 'Google credentials are not configured on the server.' }
-        }
-        let synced = 0
-        let error: string | null = null
         try {
-            for (;;) {
-                const batch = await repository.listUnsynced(BATCH)
-                if (batch.length === 0) break
-                const ids = batch.map((record) => record.id)
-                try {
-                    const done = await appendFreeSessionRecords(config, batch, options.fetchFn)
-                    await repository.markSynced(done)
-                    synced += done.length
-                } catch (caught) {
-                    error = caught instanceof Error ? caught.message : String(caught)
-                    await repository.markFailed(ids, error)
-                    options.onError?.(caught)
-                    break
-                }
-                if (batch.length < BATCH) break
+            if (!config) {
+                const status = await repository.sheetStatus()
+                return { configured: false, synced: 0, pending: status.pending, failed: status.failed, error: 'Google credentials are not configured on the server.' }
             }
-        } catch (caught) {
-            error = caught instanceof Error ? caught.message : String(caught)
-            options.onError?.(caught)
+            let synced = 0
+            let error: string | null = null
+            let status: { pending: number; failed: number }
+            try {
+                do {
+                    rerunRequested = false
+                    for (;;) {
+                        const batch = await repository.listUnsynced(BATCH)
+                        if (batch.length === 0) break
+                        const ids = batch.map((record) => record.id)
+                        try {
+                            const done = await appendFreeSessionRecords(config, batch, options.fetchFn)
+                            await repository.markSynced(done)
+                            synced += done.length
+                        } catch (caught) {
+                            error = caught instanceof Error ? caught.message : String(caught)
+                            await repository.markFailed(ids, error)
+                            options.onError?.(caught)
+                            break
+                        }
+                        if (batch.length < BATCH) break
+                    }
+                    status = await repository.sheetStatus()
+                } while (rerunRequested && !error)
+            } catch (caught) {
+                error = caught instanceof Error ? caught.message : String(caught)
+                options.onError?.(caught)
+                status = await repository.sheetStatus()
+            }
+            return { configured: true, synced, pending: status.pending, failed: status.failed, error }
+        } finally {
+            running = null
         }
-        const status = await repository.sheetStatus()
-        return { configured: true, synced, pending: status.pending, failed: status.failed, error }
     }
 
     return {
@@ -75,7 +85,11 @@ export const createFreeSessionSheetSync = (options: {
             return { configured: Boolean(options.config), pending: counts.pending, failed: counts.failed, spreadsheetUrl: id ? `https://docs.google.com/spreadsheets/d/${id}/edit` : null }
         },
         syncPending() {
-            running ??= run().finally(() => {
+            if (running) {
+                rerunRequested = true
+                return running
+            }
+            running = run().finally(() => {
                 running = null
             })
             return running
