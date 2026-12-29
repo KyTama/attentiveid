@@ -19,7 +19,7 @@ STAGING_DB="${STAGING_DB:-attentive_staging}"
 STAGING_MEDIA_VOLUME="${STAGING_MEDIA_VOLUME:-attentive-staging_attentive_media}"
 DEV_MEDIA_VOLUME="${DEV_MEDIA_VOLUME:-${COMPOSE_PROJECT_NAME}_attentive_dev_media}"
 AUTOSTOP_UNIT="${AUTOSTOP_UNIT:-attentive-dev-autostop}"
-DEFAULT_AUTOSTOP="${DEFAULT_AUTOSTOP:-4h}"
+DEFAULT_AUTOSTOP="${DEFAULT_AUTOSTOP:-24h}"
 
 export COMPOSE_PROJECT_NAME FRONTEND_URL INGRESS_NETWORK POSTGRES_NETWORK
 export HOST_SECRET_FILE="$SECRET_FILE"
@@ -42,6 +42,12 @@ export_images() {
 
 compose() {
     docker compose -f "$COMPOSE_FILE" "$@"
+}
+
+is_dev_running() {
+    local running
+    running="$(compose ps --status running -q 2>/dev/null || true)"
+    [[ -n "$running" ]]
 }
 
 require_setup() {
@@ -79,9 +85,9 @@ schedule_autostop() {
         --unit="$AUTOSTOP_UNIT" \
         --on-active="$duration" \
         --timer-property=AccuracySec=1min \
-        --description="Auto-stop on-demand attentive-dev stack" \
-        "$self_path" down >/dev/null
-    printf 'Auto-stop scheduled in %s (%s.timer)\n' "$duration" "$AUTOSTOP_UNIT"
+        --description="Auto-stop on-demand attentive-dev stack (checks ON state first)" \
+        "$self_path" auto-shutdown >/dev/null
+    printf 'Auto-stop scheduled in %s (%s.timer -> %s auto-shutdown)\n' "$duration" "$AUTOSTOP_UNIT" "$self_path"
 }
 
 wait_public_health() {
@@ -114,13 +120,38 @@ cmd_up() {
 }
 
 cmd_down() {
-    cancel_autostop
     local tag
     tag="$(current_tag)"
     export_images "$tag"
     printf 'Stopping %s (DB and media volume preserved)...\n' "$COMPOSE_PROJECT_NAME"
     compose down --remove-orphans
+    cancel_autostop
     printf '%s is now OFF (0 MiB container RAM).\n' "$COMPOSE_PROJECT_NAME"
+}
+
+cmd_auto_shutdown() {
+    local tag
+    tag="$(current_tag)"
+    export_images "$tag"
+    if ! is_dev_running; then
+        printf '[auto-shutdown] %s is already OFF; nothing to shut down.\n' "$COMPOSE_PROJECT_NAME"
+        return 0
+    fi
+    printf '[auto-shutdown] %s is ON; shutting down after scheduled window...\n' "$COMPOSE_PROJECT_NAME"
+    cmd_down
+}
+
+cmd_arm_autostop() {
+    local duration="${1:-$DEFAULT_AUTOSTOP}"
+    local tag
+    tag="$(current_tag)"
+    export_images "$tag"
+    if ! is_dev_running; then
+        printf '%s is currently OFF; auto-stop timer not armed.\n' "$COMPOSE_PROJECT_NAME"
+        cancel_autostop
+        return 0
+    fi
+    schedule_autostop "$duration"
 }
 
 cmd_migrate() {
@@ -421,9 +452,11 @@ cmd_help() {
 Usage: $(basename "$0") <command> [args]
 
 Commands:
-  deploy [tag=dev] [duration=4h]   Pull GHCR dev images, run migrations on attentive_dev, start stack + auto-stop
-  up [duration=4h]                 Start dev stack with auto-stop timer (pass "0" to disable auto-stop)
+  deploy [tag=dev] [duration=24h]  Pull GHCR dev images, run migrations on attentive_dev, start stack + auto-stop
+  up [duration=24h]                Start dev stack with auto-stop timer (pass "0" to disable auto-stop)
   down                             Stop & remove dev containers (preserves attentive_dev DB & media volume)
+  arm-autostop [duration=24h]      Reset/arm auto-shutdown timer if dev stack is currently ON
+  auto-shutdown                    State-checked shutdown (checks if dev is ON before stopping; used by timer)
   status                           Show container state, RAM usage, and auto-stop timer
   migrate                          Run Drizzle migrations on attentive_dev
   seed                             Run seed-landing & seed-psychologists on attentive_dev
@@ -440,6 +473,8 @@ shift || true
 case "$subcommand" in
     up) cmd_up "$@" ;;
     down) cmd_down "$@" ;;
+    arm-autostop) cmd_arm_autostop "$@" ;;
+    auto-shutdown) cmd_auto_shutdown "$@" ;;
     deploy) cmd_deploy "$@" ;;
     status) cmd_status "$@" ;;
     migrate) cmd_migrate "$@" ;;
