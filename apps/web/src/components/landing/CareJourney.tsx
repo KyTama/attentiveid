@@ -26,9 +26,14 @@ export function CareJourney() {
         title: item.title[managed.locale],
         description: item.description[managed.locale],
         media: item.media,
-        points: sourceSteps[index]?.points ?? [],
+        points:
+          item.points && item.points.length > 0
+            ? item.points.map((point) => point[managed.locale])
+            : (sourceSteps[index]?.points ?? []),
       }))
     : sourceSteps.map((step, index) => ({ ...step, id: `journey-${index}`, media: undefined }))
+  const eyebrow = managed?.section.eyebrow?.[managed.locale]
+  const stepLabel = managed?.section.stepLabel?.[managed.locale] ?? t('homepage.journey.step')
   const title = managed?.section.headline[managed.locale] ?? t('homepage.journey.title')
   const description = managed?.section.description[managed.locale] ?? t('homepage.journey.description')
 
@@ -36,7 +41,14 @@ export function CareJourney() {
     <section className="deferred-section px-5 py-20 lg:px-8 lg:py-28" id="process">
       <div className="mx-auto max-w-7xl">
         <div className="grid gap-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-end lg:gap-16">
-          <h2 className="max-w-2xl text-balance text-3xl font-bold tracking-tight text-secondary sm:text-4xl lg:text-5xl">{title}</h2>
+          <div>
+            {eyebrow && (
+              <p className="mb-3 text-xs font-bold uppercase tracking-[0.18em] text-[#946a22]">
+                {eyebrow}
+              </p>
+            )}
+            <h2 className="max-w-2xl text-balance text-3xl font-bold tracking-tight text-secondary sm:text-4xl lg:text-5xl">{title}</h2>
+          </div>
           <div className="border-t border-primary/70 pt-6">
             <p className="max-w-2xl text-base leading-relaxed font-[450] text-secondary sm:text-lg">{description}</p>
             <div aria-hidden="true" className="mt-8 grid grid-cols-[auto_1fr_auto_1fr_auto] items-center gap-3">
@@ -63,7 +75,7 @@ export function CareJourney() {
               <li className="group flex min-h-[34rem] flex-col rounded-xl border border-secondary/10 bg-white/55 p-6 sm:p-8 transition-colors hover:border-secondary/25 shadow-2xs hover:shadow-xs" key={step.id}>
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-bold text-[#946a22]">0{stepIndex + 1}</span>
-                  <span className="text-xs font-bold uppercase tracking-[0.14em] text-[#845c1b]">{t('homepage.journey.step')}</span>
+                  <span className="text-xs font-bold uppercase tracking-[0.14em] text-[#845c1b]">{stepLabel}</span>
                 </div>
                 <div className="relative mt-7 aspect-[16/10] w-full overflow-hidden rounded-2xl bg-[#eee5d8] shadow-2xs">
                   <img

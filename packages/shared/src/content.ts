@@ -13,7 +13,72 @@ export const LANDING_SECTION_ORDER = [
   'consultationReassurance',
   'frequentlyAskedQuestions',
   'closingInvitation',
+  'ourLocations',
 ] as const
+
+export type LandingSectionKey = typeof LANDING_SECTION_ORDER[number]
+
+export const LandingSectionKeySchema = Type.Union([
+  Type.Literal('hero'),
+  Type.Literal('supportExplorer'),
+  Type.Literal('carePromise'),
+  Type.Literal('featuredPsychologists'),
+  Type.Literal('careJourney'),
+  Type.Literal('clientStories'),
+  Type.Literal('consultationReassurance'),
+  Type.Literal('frequentlyAskedQuestions'),
+  Type.Literal('closingInvitation'),
+  Type.Literal('ourLocations'),
+])
+
+/** Default public homepage render order (places ourLocations right after consultationReassurance). */
+export const DEFAULT_LANDING_SECTION_ORDER: readonly LandingSectionKey[] = [
+  'hero',
+  'supportExplorer',
+  'carePromise',
+  'featuredPsychologists',
+  'careJourney',
+  'clientStories',
+  'consultationReassurance',
+  'ourLocations',
+  'frequentlyAskedQuestions',
+  'closingInvitation',
+] as const
+
+const LANDING_SECTION_KEY_SET = new Set<string>(LANDING_SECTION_ORDER)
+
+export const resolveLandingSectionOrder = (
+  content?: { sectionOrder?: readonly string[] } | null,
+): LandingSectionKey[] => {
+  const seen = new Set<LandingSectionKey>()
+  const resolved: LandingSectionKey[] = []
+
+  if (Array.isArray(content?.sectionOrder)) {
+    for (const rawKey of content.sectionOrder) {
+      if (typeof rawKey === 'string' && LANDING_SECTION_KEY_SET.has(rawKey)) {
+        const key = rawKey as LandingSectionKey
+        if (!seen.has(key)) {
+          seen.add(key)
+          resolved.push(key)
+        }
+      }
+    }
+  }
+
+  for (const key of DEFAULT_LANDING_SECTION_ORDER) {
+    if (!seen.has(key)) {
+      seen.add(key)
+      resolved.push(key)
+    }
+  }
+
+  return resolved
+}
+
+export const OUR_LOCATIONS_BOUNDS = {
+  branches: { min: 1, max: 8 },
+  reassurance: { min: 1, max: 4 },
+} as const
 
 export const LANDING_REPEATER_BOUNDS = {
   hero: { min: 3, max: 4 },
@@ -67,6 +132,7 @@ export const LandingItemSchema = Type.Object({
 
 const sectionCopyProperties = {
   visible: Type.Boolean(),
+  eyebrow: Type.Optional(LocalizedTextSchema),
   headline: LocalizedTextSchema,
   description: LocalizedTextSchema,
   media: Type.Optional(LandingMediaSchema),
@@ -163,7 +229,7 @@ export const HeroCampaignsSchema = Type.Object({
   cards: Type.Array(HeroCampaignItemSchema, { minItems: 0, maxItems: 6 }),
 }, { additionalProperties: false })
 
-const HeroSectionSchema = Type.Object({
+export const HeroSectionSchema = Type.Object({
   key: Type.Literal('hero'),
   ...sectionCopyProperties,
   primaryCta: LocalizedTextSchema,
@@ -179,16 +245,22 @@ const HeroSectionSchema = Type.Object({
   }),
 }, { additionalProperties: false })
 
-const SupportExplorerSectionSchema = Type.Object({
+export const SupportExplorerItemSchema = Type.Object({
+  ...LandingItemSchema.properties,
+  actionUrl: Type.Optional(Type.String({ maxLength: 2_048 })),
+}, { additionalProperties: false })
+
+export const SupportExplorerSectionSchema = Type.Object({
   key: Type.Literal('supportExplorer'),
   ...sectionCopyProperties,
-  items: Type.Array(LandingItemSchema, {
+  actionLabel: Type.Optional(LocalizedTextSchema),
+  items: Type.Array(SupportExplorerItemSchema, {
     minItems: LANDING_REPEATER_BOUNDS.supportExplorer.min,
     maxItems: LANDING_REPEATER_BOUNDS.supportExplorer.max,
   }),
 }, { additionalProperties: false })
 
-const CarePromiseSectionSchema = Type.Object({
+export const CarePromiseSectionSchema = Type.Object({
   key: Type.Literal('carePromise'),
   ...sectionCopyProperties,
   items: Type.Array(LandingItemSchema, {
@@ -197,15 +269,23 @@ const CarePromiseSectionSchema = Type.Object({
   }),
 }, { additionalProperties: false })
 
-const FeaturedPsychologistsSectionSchema = Type.Object({
+export const FeaturedPsychologistsSectionSchema = Type.Object({
   key: Type.Literal('featuredPsychologists'),
   ...sectionCopyProperties,
+  viewAllLabel: Type.Optional(LocalizedTextSchema),
+  viewAllUrl: Type.Optional(Type.String({ maxLength: 2_048 })),
 }, { additionalProperties: false })
 
-const CareJourneySectionSchema = Type.Object({
+export const CareJourneyItemSchema = Type.Object({
+  ...LandingItemSchema.properties,
+  points: Type.Optional(Type.Array(LocalizedTextSchema, { minItems: 0, maxItems: 6 })),
+}, { additionalProperties: false })
+
+export const CareJourneySectionSchema = Type.Object({
   key: Type.Literal('careJourney'),
   ...sectionCopyProperties,
-  items: Type.Array(LandingItemSchema, {
+  stepLabel: Type.Optional(LocalizedTextSchema),
+  items: Type.Array(CareJourneyItemSchema, {
     minItems: LANDING_REPEATER_BOUNDS.careJourney.min,
     maxItems: LANDING_REPEATER_BOUNDS.careJourney.max,
   }),
@@ -231,10 +311,14 @@ const TestimonialDisplaySchema = Type.Object({
   hiddenKeys: Type.Array(Type.String({ minLength: 1, maxLength: 16 }), { maxItems: 500 }),
 }, { additionalProperties: false })
 
-const ClientStoriesSectionSchema = Type.Object({
+export const ClientStoriesSectionSchema = Type.Object({
   key: Type.Literal('clientStories'),
   ...sectionCopyProperties,
   display: Type.Optional(TestimonialDisplaySchema),
+  reviewPrompt: Type.Optional(LocalizedTextSchema),
+  googleRatingLabel: Type.Optional(LocalizedTextSchema),
+  googleActionLabel: Type.Optional(LocalizedTextSchema),
+  googleActionUrl: Type.Optional(Type.String({ maxLength: 2_048 })),
   items: Type.Array(LandingItemSchema, {
     // No minimum here: visitors receive only the shown testimonials, which may be fewer than the editor asks to keep.
     minItems: 0,
@@ -242,16 +326,23 @@ const ClientStoriesSectionSchema = Type.Object({
   }),
 }, { additionalProperties: false })
 
-const ConsultationReassuranceSectionSchema = Type.Object({
+export const ConsultationReassuranceSectionSchema = Type.Object({
   key: Type.Literal('consultationReassurance'),
   ...sectionCopyProperties,
   sessionLabel: LocalizedTextSchema,
   price: LocalizedTextSchema,
   priceUnit: LocalizedTextSchema,
   primaryCta: LocalizedTextSchema,
+  primaryCtaUrl: Type.Optional(Type.String({ maxLength: 2_048 })),
+  included: Type.Optional(Type.Array(LocalizedTextSchema, { minItems: 1, maxItems: 8 })),
+  onlineTitle: Type.Optional(LocalizedTextSchema),
+  onlineDescription: Type.Optional(LocalizedTextSchema),
+  offlineTitle: Type.Optional(LocalizedTextSchema),
+  offlineDescription: Type.Optional(LocalizedTextSchema),
+  imageCaption: Type.Optional(LocalizedTextSchema),
 }, { additionalProperties: false })
 
-const FrequentlyAskedQuestionsSectionSchema = Type.Object({
+export const FrequentlyAskedQuestionsSectionSchema = Type.Object({
   key: Type.Literal('frequentlyAskedQuestions'),
   ...sectionCopyProperties,
   items: Type.Array(LandingItemSchema, {
@@ -260,11 +351,47 @@ const FrequentlyAskedQuestionsSectionSchema = Type.Object({
   }),
 }, { additionalProperties: false })
 
-const ClosingInvitationSectionSchema = Type.Object({
+export const ClosingInvitationSectionSchema = Type.Object({
   key: Type.Literal('closingInvitation'),
   ...sectionCopyProperties,
+  bookingCta: Type.Optional(LocalizedTextSchema),
+  bookingCtaUrl: Type.Optional(Type.String({ maxLength: 2_048 })),
   primaryCta: LocalizedTextSchema,
+  primaryCtaUrl: Type.Optional(Type.String({ maxLength: 2_048 })),
   contact: LocalizedTextSchema,
+  contactUrl: Type.Optional(Type.String({ maxLength: 2_048 })),
+}, { additionalProperties: false })
+
+export const LandingLocationBranchSchema = Type.Object({
+  id: IdentifierSchema,
+  position: Type.Integer({ minimum: 0 }),
+  visible: Type.Optional(Type.Boolean()),
+  status: Type.Union([Type.Literal('active'), Type.Literal('opening_soon')]),
+  badge: LocalizedTextSchema,
+  city: LocalizedTextSchema,
+  name: LocalizedTextSchema,
+  description: LocalizedTextSchema,
+  address: LocalizedTextSchema,
+  mapsUrl: Type.Optional(Type.String({ maxLength: 2_048 })),
+  highlights: Type.Array(LocalizedTextSchema, { minItems: 0, maxItems: 6 }),
+  ctaLabel: Type.Optional(LocalizedTextSchema),
+  ctaUrl: Type.Optional(Type.String({ maxLength: 2_048 })),
+  media: Type.Optional(LandingMediaSchema),
+}, { additionalProperties: false })
+
+export const OurLocationsSectionSchema = Type.Object({
+  key: Type.Literal('ourLocations'),
+  ...sectionCopyProperties,
+  addressLabel: Type.Optional(LocalizedTextSchema),
+  openMapsLabel: Type.Optional(LocalizedTextSchema),
+  branches: Type.Array(LandingLocationBranchSchema, {
+    minItems: OUR_LOCATIONS_BOUNDS.branches.min,
+    maxItems: OUR_LOCATIONS_BOUNDS.branches.max,
+  }),
+  reassurance: Type.Array(LandingItemSchema, {
+    minItems: OUR_LOCATIONS_BOUNDS.reassurance.min,
+    maxItems: OUR_LOCATIONS_BOUNDS.reassurance.max,
+  }),
 }, { additionalProperties: false })
 
 export const LandingContentMutationSchema = Type.Object({
@@ -278,7 +405,12 @@ export const LandingContentMutationSchema = Type.Object({
     ConsultationReassuranceSectionSchema,
     FrequentlyAskedQuestionsSectionSchema,
     ClosingInvitationSectionSchema,
+    OurLocationsSectionSchema,
   ]),
+  sectionOrder: Type.Optional(Type.Array(LandingSectionKeySchema, {
+    minItems: LANDING_SECTION_ORDER.length,
+    maxItems: LANDING_SECTION_ORDER.length,
+  })),
 }, { additionalProperties: false })
 
 export const LandingAggregateStateSchema = Type.Object({
@@ -503,14 +635,582 @@ export interface MediaReferencePolicy {
 
 export type LocalizedText = Static<typeof LocalizedTextSchema>
 export type LandingMedia = Static<typeof LandingMediaSchema>
+export type LandingItem = Static<typeof LandingItemSchema>
+export type SupportExplorerItem = Static<typeof SupportExplorerItemSchema>
+export type CareJourneyItem = Static<typeof CareJourneyItemSchema>
+export type LandingLocationBranch = Static<typeof LandingLocationBranchSchema>
+export type HeroSection = Static<typeof HeroSectionSchema>
+export type SupportExplorerSection = Static<typeof SupportExplorerSectionSchema>
+export type CarePromiseSection = Static<typeof CarePromiseSectionSchema>
+export type FeaturedPsychologistsSection = Static<typeof FeaturedPsychologistsSectionSchema>
+export type CareJourneySection = Static<typeof CareJourneySectionSchema>
+export type ClientStoriesSection = Static<typeof ClientStoriesSectionSchema>
+export type ConsultationReassuranceSection = Static<typeof ConsultationReassuranceSectionSchema>
+export type FrequentlyAskedQuestionsSection = Static<typeof FrequentlyAskedQuestionsSectionSchema>
+export type ClosingInvitationSection = Static<typeof ClosingInvitationSectionSchema>
+export type OurLocationsSection = Static<typeof OurLocationsSectionSchema>
 export type LandingContentMutation = Static<typeof LandingContentMutationSchema>
+export type LandingSection = LandingContentMutation['sections'][number]
 export type PsychologistMutation = Static<typeof PsychologistMutationSchema>
 export type PsychologistPublicLookup = Static<typeof PsychologistPublicLookupSchema>
 export type ArticleDraftMutation = Static<typeof ArticleDraftMutationSchema>
 export type ArticlePublicLookup = Static<typeof ArticlePublicLookupSchema>
 export type MediaMutation = Static<typeof MediaMutationSchema>
 
-const hasSafeItemOrdering = (items: readonly Static<typeof LandingItemSchema>[]) => {
+export const DEFAULT_OUR_LOCATIONS_SECTION: OurLocationsSection = {
+  key: 'ourLocations',
+  visible: true,
+  eyebrow: {
+    id: 'Ruang Konseling & Lokasi Praktik',
+    en: 'Clinic & Practice Locations',
+  },
+  headline: {
+    id: 'Ruang Konseling Nyaman & Privat untukmu',
+    en: 'Comfortable & Private Counseling Spaces',
+  },
+  description: {
+    id: 'Temukan ruang aman untuk sesi tatap muka langsung di Jakarta, BSD, dan Malang, atau jadwalkan sesi daring dari mana saja.',
+    en: 'Find a safe, welcoming space for in-person sessions in Jakarta, BSD, and Malang, or join online sessions from anywhere.',
+  },
+  addressLabel: {
+    id: 'Alamat Praktik',
+    en: 'Practice Address',
+  },
+  openMapsLabel: {
+    id: 'Buka di Google Maps',
+    en: 'Open in Google Maps',
+  },
+  branches: [
+    {
+      id: 'tbi',
+      position: 0,
+      visible: true,
+      status: 'active',
+      badge: {
+        id: 'Pusat Layanan Utama',
+        en: 'Primary Practice Center',
+      },
+      city: {
+        id: 'Jakarta Selatan',
+        en: 'South Jakarta',
+      },
+      name: {
+        id: 'Attentive Jakarta (TBI)',
+        en: 'Attentive Jakarta (TBI)',
+      },
+      description: {
+        id: 'Klinik utama berlokasi di kawasan asri Tanjung Barat Indah. Dilengkapi ruang konseling privat kedap suara untuk dewasa, anak, dan ruang asesmen psikologi lengkap.',
+        en: 'Our primary center located in the serene Tanjung Barat Indah area. Features soundproof private counseling rooms for adults, children, and developmental assessments.',
+      },
+      address: {
+        id: 'Jl. Teratai IV No.4, RT.3/RW.2, Tj. Barat, Kec. Jagakarsa, Kota Jakarta Selatan, DKI Jakarta 12530',
+        en: 'Jl. Teratai IV No.4, RT.3/RW.2, Tj. Barat, Jagakarsa, South Jakarta, DKI Jakarta 12530',
+      },
+      mapsUrl: 'https://maps.app.goo.gl/RKguhwdeM1w9LwC29',
+      highlights: [
+        { id: 'Konseling Tatap Muka & Online', en: 'In-Person & Online Counseling' },
+        { id: 'Ruang Privat Kedap Suara', en: 'Soundproof Private Rooms' },
+        { id: '5 Menit dari Stasiun KRL Tanjung Barat', en: '5 Mins from Tanjung Barat Station' },
+      ],
+      ctaLabel: {
+        id: 'Jadwalkan Sesi Offline',
+        en: 'Plan In-Person Session',
+      },
+      ctaUrl: 'https://booking.attentiveid.com/',
+      media: {
+        reference: '/images/locations/jakarta.webp',
+        width: 800,
+        height: 500,
+        alt: {
+          id: 'Attentive Jakarta (TBI)',
+          en: 'Attentive Jakarta (TBI)',
+        },
+      },
+    },
+    {
+      id: 'bsd',
+      position: 1,
+      visible: true,
+      status: 'active',
+      badge: {
+        id: 'Cabang BSD',
+        en: 'BSD Branch',
+      },
+      city: {
+        id: 'Tangerang Selatan',
+        en: 'South Tangerang',
+      },
+      name: {
+        id: 'Attentive BSD',
+        en: 'Attentive BSD',
+      },
+      description: {
+        id: 'Terletak di kawasan bisnis modern Delrey BizTown BSD. Akses mudah dari Gading Serpong, ICE BSD, dan Tol Serpong-Balaraja dengan fasilitas parkir luas dan aman.',
+        en: 'Located in the modern Delrey BizTown business district in BSD. Easily accessible from Gading Serpong, ICE BSD, and the Serpong-Balaraja Toll with ample parking.',
+      },
+      address: {
+        id: 'Delrey BizTown BSD Unit B8-9 Lt 2, Jl. Lkr. Botanika Utara, Lengkong Kulon, Kec. Pagedangan, Kabupaten Tangerang, Banten 15531',
+        en: 'Delrey BizTown BSD Unit B8-9 2nd Floor, Jl. Lkr. Botanika Utara, Pagedangan, Tangerang, Banten 15531',
+      },
+      mapsUrl: 'https://maps.app.goo.gl/8vfKnYFdj3GEQWYQ7',
+      highlights: [
+        { id: 'Konseling Tatap Muka & Online', en: 'In-Person & Online Counseling' },
+        { id: 'Kawasan Modern & Tenang', en: 'Modern & Peaceful Space' },
+        { id: 'Akses Tol & Parkir Luas', en: 'Easy Highway Access & Parking' },
+      ],
+      ctaLabel: {
+        id: 'Jadwalkan Sesi Offline',
+        en: 'Plan In-Person Session',
+      },
+      ctaUrl: 'https://booking.attentiveid.com/',
+      media: {
+        reference: '/images/locations/bsd.webp',
+        width: 800,
+        height: 500,
+        alt: {
+          id: 'Attentive BSD',
+          en: 'Attentive BSD',
+        },
+      },
+    },
+    {
+      id: 'malang',
+      position: 2,
+      visible: true,
+      status: 'active',
+      badge: {
+        id: 'Cabang Malang',
+        en: 'Malang Branch',
+      },
+      city: {
+        id: 'Malang, Jawa Timur',
+        en: 'Malang, East Java',
+      },
+      name: {
+        id: 'Attentive Malang',
+        en: 'Attentive Malang',
+      },
+      description: {
+        id: 'Hadir di kawasan asri dan tenang Grand Arumba Tunggulwulung. Menyediakan ruang konseling privat yang nyaman untuk sesi tatap muka langsung maupun daring bagi masyarakat Malang Raya & Jawa Timur.',
+        en: 'Located in the peaceful and lush area of Grand Arumba Tunggulwulung. Providing a comfortable, confidential sanctuary for in-person and online counseling across Greater Malang & East Java.',
+      },
+      address: {
+        id: 'Grand Arumba B17, Jl. Grand Arumba, Blok B No.17, Tunggulwulung, Kota Malang 65143',
+        en: 'Grand Arumba B17, Jl. Grand Arumba, Blok B No.17, Tunggulwulung, Kota Malang 65143',
+      },
+      mapsUrl: 'https://maps.app.goo.gl/p8NG5KWG2nJipPnn6',
+      highlights: [
+        { id: 'Konseling Tatap Muka & Online', en: 'In-Person & Online Counseling' },
+        { id: 'Ruang Privat & Tenang', en: 'Private & Serene Space' },
+        { id: 'Jangkauan Malang Raya & Jatim', en: 'Serving Greater Malang & East Java' },
+      ],
+      ctaLabel: {
+        id: 'Jadwalkan Sesi Offline',
+        en: 'Plan In-Person Session',
+      },
+      ctaUrl: 'https://booking.attentiveid.com/',
+      media: {
+        reference: '/images/locations/malang.webp',
+        width: 800,
+        height: 500,
+        alt: {
+          id: 'Attentive Malang',
+          en: 'Attentive Malang',
+        },
+      },
+    },
+  ],
+  reassurance: [
+    {
+      id: 'privacy',
+      position: 0,
+      title: {
+        id: '100% Kerahasiaan & Privasi',
+        en: '100% Confidentiality & Privacy',
+      },
+      description: {
+        id: 'Ruang konseling berstandar kedap suara demi kenyamanan dan rasa aman penuh selama sesi.',
+        en: 'Acoustically insulated counseling suites ensuring absolute discretion and safety.',
+      },
+    },
+    {
+      id: 'access',
+      position: 1,
+      title: {
+        id: 'Akses Mudah & Parkir Aman',
+        en: 'Easy Access & Ample Parking',
+      },
+      description: {
+        id: 'Lokasi strategis di area yang tenang dengan fasilitas parkir kendaraan yang memadai.',
+        en: 'Strategically positioned in quiet environments with convenient, secure parking.',
+      },
+    },
+    {
+      id: 'flexibility',
+      position: 2,
+      title: {
+        id: 'Fleksibilitas Tatap Muka & Daring',
+        en: 'In-Person & Online Flexibility',
+      },
+      description: {
+        id: 'Bebas memilih atau beralih antara sesi langsung di klinik dan sesi online tanpa ganti psikolog.',
+        en: 'Switch seamlessly between offline clinic visits and virtual sessions with your therapist.',
+      },
+    },
+  ],
+}
+
+export const DEFAULT_LANDING_CONTENT: LandingContentMutation = {
+  sectionOrder: [...DEFAULT_LANDING_SECTION_ORDER],
+  sections: [
+    {
+      key: 'hero',
+      visible: true,
+      headline: {
+        id: 'Biro Psikologi Klinis & Konseling Profesional Berizin Resmi',
+        en: 'Licensed Clinical Psychology Bureau & Professional Counseling',
+      },
+      description: {
+        id: 'Konsultasi tatap muka langsung di Jakarta, BSD, dan Malang, atau sesi daring privat bersama psikolog berlisensi SIP resmi.',
+        en: 'Private in-person consultations in Jakarta, BSD, and Malang, or online video counseling with licensed psychologists.',
+      },
+      primaryCta: {
+        id: 'Jadwalkan Konsultasi',
+        en: 'Book Consultation',
+      },
+      secondaryCta: {
+        id: 'Lihat Layanan',
+        en: 'Explore Services',
+      },
+      items: [
+        { id: 'sessions-delivered', position: 0, title: { id: 'Sesi terlaksana', en: 'Sessions delivered' }, description: { id: '3.000+', en: '3,000+' } },
+        { id: 'psychologist-count', position: 1, title: { id: 'Psikolog', en: 'Psychologists' }, description: { id: '18', en: '18' } },
+        { id: 'google-rating', position: 2, title: { id: 'Rating Google', en: 'Google rating' }, description: { id: '5,0', en: '5.0' } },
+        { id: 'google-reviews', position: 3, title: { id: 'Ulasan Google', en: 'Google reviews' }, description: { id: '53', en: '53' } },
+      ],
+    },
+    {
+      key: 'supportExplorer',
+      visible: true,
+      headline: {
+        id: 'Area Layanan & Dukungan Psikologi',
+        en: 'Psychology Support & Care Areas',
+      },
+      description: {
+        id: 'Pilih fokus dukungan yang paling relevan dengan kondisi emosional atau kebutuhan evaluasi Anda saat ini.',
+        en: 'Select the focus area most relevant to your current emotional state or assessment needs.',
+      },
+      items: [
+        {
+          id: 'individual-counseling',
+          position: 0,
+          title: { id: 'Konseling individual', en: 'Individual counseling' },
+          description: {
+            id: 'Ruang privat untuk kecemasan, suasana hati, trauma, kepercayaan diri, regulasi emosi, dan pengembangan diri.',
+            en: 'A private space for anxiety, mood, trauma, self-esteem, emotional regulation, and personal growth.',
+          },
+        },
+        {
+          id: 'couples-relationships',
+          position: 1,
+          title: { id: 'Pasangan dan relasi', en: 'Couples and relationships' },
+          description: {
+            id: 'Dukungan untuk komunikasi, kepercayaan, konflik, persiapan pernikahan, dan pola relasi yang ingin diubah.',
+            en: 'Support for communication, trust, conflict, premarital concerns, and changing relationship patterns.',
+          },
+        },
+        {
+          id: 'child-adolescent',
+          position: 2,
+          title: { id: 'Anak dan remaja', en: 'Child and adolescent support' },
+          description: {
+            id: 'Dukungan sesuai usia untuk perkembangan, emosi, perilaku, pembelajaran, relasi sosial, dan kebutuhan keluarga.',
+            en: 'Age-appropriate support for development, emotions, behavior, learning, social relationships, and family concerns.',
+          },
+        },
+        {
+          id: 'family-therapy',
+          position: 3,
+          title: { id: 'Terapi keluarga', en: 'Family therapy' },
+          description: {
+            id: 'Ruang terpandu untuk memahami konflik berulang, membangun kembali kedekatan, dan menemukan cara yang lebih sehat.',
+            en: 'A guided space for families to understand recurring conflict, rebuild connection, and find healthier ways forward.',
+          },
+        },
+        {
+          id: 'psychological-assessment',
+          position: 4,
+          title: { id: 'Asesmen psikologis', en: 'Psychological assessment' },
+          description: {
+            id: 'Asesmen terstruktur untuk memahami kekuatan, kebutuhan, pola belajar, atau langkah lanjutan yang sesuai.',
+            en: 'Structured assessment to better understand strengths, needs, learning patterns, or the next suitable step.',
+          },
+        },
+        {
+          id: 'career-work',
+          position: 5,
+          title: { id: 'Karier dan pekerjaan', en: 'Career and work' },
+          description: {
+            id: 'Dukungan untuk burnout, stres kerja, arah karier, kepercayaan diri, pengambilan keputusan, dan perkembangan profesional.',
+            en: 'Support for burnout, workplace stress, career direction, confidence, decision-making, and professional growth.',
+          },
+        },
+      ],
+    },
+    {
+      key: 'carePromise',
+      visible: true,
+      headline: {
+        id: 'Komitmen Layanan Attentive.id',
+        en: 'Attentive.id Care Promise',
+      },
+      description: {
+        id: 'Protokol klinis terukur demi rasa aman dan kejelasan progres konseling Anda.',
+        en: 'Structured clinical protocols ensuring safety, clarity, and measurable progress.',
+      },
+      items: [
+        {
+          id: 'no-judgment',
+          position: 0,
+          title: { id: 'Tanpa menghakimi. Tanpa berasumsi.', en: 'No judgment. No assumptions.' },
+          description: {
+            id: 'Ruang privat agar ceritamu bisa didengar tanpa tekanan.',
+            en: 'A private space where your concerns can be heard without pressure.',
+          },
+        },
+        {
+          id: 'shaped-around-you',
+          position: 1,
+          title: { id: 'Dukungan yang mengikuti dirimu.', en: 'Care shaped around you.' },
+          description: {
+            id: 'Kebutuhan, kesiapan, preferensi, dan batasanmu memandu proses.',
+            en: 'Your needs, readiness, preferences, and boundaries guide the process.',
+          },
+        },
+        {
+          id: 'human-connection',
+          position: 2,
+          title: { id: 'Seseorang yang bisa terhubung denganmu.', en: 'Someone you can connect with.' },
+          description: {
+            id: 'Temukan profesional dengan pengalaman yang sesuai dengan kebutuhanmu.',
+            en: 'Explore professionals whose experience fits what you want to work through.',
+          },
+        },
+        {
+          id: 'evidence-empathy',
+          position: 3,
+          title: { id: 'Berbasis ilmu, tetap penuh empati.', en: 'Evidence with empathy.' },
+          description: {
+            id: 'Layanan psikologi profesional yang disampaikan dengan hangat dan hormat.',
+            en: 'Professional psychological care delivered with warmth and respect.',
+          },
+        },
+      ],
+    },
+    {
+      key: 'featuredPsychologists',
+      visible: true,
+      headline: {
+        id: 'Tim Psikolog Profesional Kami',
+        en: 'Our Professional Psychologist Team',
+      },
+      description: {
+        id: 'Kenali latar belakang pendidikan, spesialisasi kasus, dan nomor izin praktik para praktisi kami.',
+        en: 'Explore clinical credentials, specialized focus areas, and license details of our therapists.',
+      },
+    },
+    {
+      key: 'careJourney',
+      visible: true,
+      headline: {
+        id: 'Tahapan Langkah Konsultasi',
+        en: 'Your Care Journey Steps',
+      },
+      description: {
+        id: 'Tiga langkah terstruktur untuk memulai sesi pertama Anda.',
+        en: 'Three clear steps to begin your first counseling session.',
+      },
+      items: [
+        {
+          id: 'find-your-fit',
+          position: 0,
+          title: { id: '1. Pilih Psikolog', en: '1. Choose Therapist' },
+          description: {
+            id: 'Telusuri profil berdasarkan keahlian dan lokasi cabang.',
+            en: 'Review profiles matching your concern and preferred branch.',
+          },
+        },
+        {
+          id: 'choose-how-to-meet',
+          position: 1,
+          title: { id: '2. Tentukan Jadwal', en: '2. Schedule Slot' },
+          description: {
+            id: 'Pilih tanggal, jam, serta format tatap muka atau daring.',
+            en: 'Select your preferred time slot and session format.',
+          },
+        },
+        {
+          id: 'connect-at-your-pace',
+          position: 2,
+          title: { id: '3. Jalani Sesi Privat', en: '3. Attend Session' },
+          description: {
+            id: 'Sesi 60 menit terarah di ruang privat atau tautan video aman.',
+            en: 'A focused 60-minute session held in private suites or via encrypted video.',
+          },
+        },
+      ],
+    },
+    {
+      key: 'clientStories',
+      visible: true,
+      headline: {
+        id: 'Refleksi Klien Kami',
+        en: 'Client Reflections & Outcomes',
+      },
+      description: {
+        id: 'Cerita nyata dari klien yang telah menyelesaikan rangkaian sesi konseling bersama Attentive.',
+        en: 'Direct accounts from individuals who completed structured counseling with our psychologists.',
+      },
+      items: [
+        {
+          id: 'online-counseling-28',
+          position: 0,
+          title: { id: 'Kejelasan Menghadapi Kecemasan', en: 'Clarity Amid Anxiety' },
+          description: {
+            id: 'Membantu saya memahami akar pola overthinking dan menemukan strategi coping yang realistis.',
+            en: 'Helped me pinpoint anxiety triggers and develop practical, grounded coping routines.',
+          },
+        },
+        {
+          id: 'offline-psychotherapy-24',
+          position: 1,
+          title: { id: 'Ruang Aman untuk Berproses', en: 'A Structured Sanctuary' },
+          description: {
+            id: 'Sesi yang menghargai ritme emosi tanpa dipaksa cepat-cepat pulih sebelum siap.',
+            en: 'A thoughtful pace that respected my readiness without rushing the process.',
+          },
+        },
+        {
+          id: 'online-psychotherapy-31',
+          position: 2,
+          title: { id: 'Dukungan Karir & Keputusan Sulit', en: 'Workplace Direction' },
+          description: {
+            id: 'Sangat membantu dalam mengurai burnout kerja dan menata kembali batas kerja-pribadi.',
+            en: 'Crucial support for untangling professional burnout and restoring healthy boundaries.',
+          },
+        },
+      ],
+    },
+    {
+      key: 'consultationReassurance',
+      visible: true,
+      headline: {
+        id: 'Informasi Biaya & Konsultasi',
+        en: 'Consultation Pricing & Details',
+      },
+      description: {
+        id: 'Biaya transparan tanpa biaya tersembunyi.',
+        en: 'Transparent fees with no hidden costs.',
+      },
+      sessionLabel: {
+        id: 'Sesi Konsultasi Individu (60 Menit)',
+        en: 'Individual Counseling Session (60 Mins)',
+      },
+      price: {
+        id: 'Rp 250.000',
+        en: 'IDR 250,000',
+      },
+      priceUnit: {
+        id: '/sesi',
+        en: '/session',
+      },
+      primaryCta: {
+        id: 'Reservasi Sesi Sekarang',
+        en: 'Book Session Now',
+      },
+    },
+    {
+      key: 'frequentlyAskedQuestions',
+      visible: true,
+      headline: {
+        id: 'Pertanyaan Umum (FAQ)',
+        en: 'Frequently Asked Questions',
+      },
+      description: {
+        id: 'Jawaban atas pertanyaan yang sering diajukan calon klien.',
+        en: 'Answers to common questions from prospective clients.',
+      },
+      items: [
+        {
+          id: 'choosing-a-psychologist',
+          position: 0,
+          title: { id: 'Bagaimana cara memilih psikolog yang tepat?', en: 'How do I know which psychologist is right for me?' },
+          description: {
+            id: 'Mulailah dari hal yang ingin kamu bahas, lalu lihat pengalaman dan pendekatan tiap psikolog. Kalau masih ragu, admin kami dapat membantu mempersempit pilihan melalui WhatsApp.',
+            en: 'Begin with the concern you want to work through, then review each psychologist\'s experience and approach. If you are still unsure, our admin can help narrow the options through WhatsApp.',
+          },
+        },
+        {
+          id: 'unsure-what-you-need',
+          position: 1,
+          title: { id: 'Bolehkah berkonsultasi meski belum tahu pasti masalah saya?', en: 'Can I talk to someone even if I am not sure what I need help with?' },
+          description: {
+            id: 'Tentu. Kamu tidak membutuhkan diagnosis atau masalah yang sudah terdefinisi dengan sempurna. Menceritakan apa yang terasa sulit belakangan ini sudah cukup untuk memulai.',
+            en: 'Yes. You do not need a diagnosis or a perfectly defined problem before reaching out. Describing what has been difficult lately is enough to begin.',
+          },
+        },
+        {
+          id: 'online-and-in-person',
+          position: 2,
+          title: { id: 'Apakah sesi tersedia online dan tatap muka?', en: 'Are sessions available online and in person?' },
+          description: {
+            id: 'Ya. Konsultasi online tersedia, dan sesi tatap muka dapat dijadwalkan di lokasi Jakarta, BSD, atau Malang sesuai ketersediaan psikolog.',
+            en: 'Yes. Online consultations are available, and in-person sessions can be arranged at our Jakarta, BSD, and Malang locations depending on psychologist availability.',
+          },
+        },
+      ],
+    },
+    {
+      key: 'closingInvitation',
+      visible: true,
+      headline: {
+        id: 'Siap Memulai Langkah Pertama Anda?',
+        en: 'Ready to Take Your First Step?',
+      },
+      description: {
+        id: 'Jangan ragu menghubungi tim kami untuk pertanyaan lebih lanjut.',
+        en: 'Do not hesitate to reach out to our team for further inquiries.',
+      },
+      primaryCta: {
+        id: 'Konsultasi Sekarang',
+        en: 'Consult Now',
+      },
+      contact: {
+        id: 'WhatsApp: +62 851-5641-0912 | Email: contact@attentiveid.com',
+        en: 'WhatsApp: +62 851-5641-0912 | Email: contact@attentiveid.com',
+      },
+    },
+    DEFAULT_OUR_LOCATIONS_SECTION,
+  ],
+}
+
+type LandingSectionByKey = {
+  [S in LandingSection as S['key']]: S
+}
+
+export const getDefaultLandingSection = <K extends LandingSectionKey>(key: K): LandingSectionByKey[K] => {
+  const section = DEFAULT_LANDING_CONTENT.sections.find((entry) => entry.key === key)
+  if (!section) {
+    throw new Error(`Unknown landing section key: ${String(key)}`)
+  }
+  return structuredClone(section) as LandingSectionByKey[K]
+}
+
+export const createDefaultLandingContent = (): LandingContentMutation => (
+  structuredClone(DEFAULT_LANDING_CONTENT)
+)
+
+const hasSafeItemOrdering = (items: readonly { id: string; position: number }[]) => {
   const itemIds = new Set(items.map((item) => item.id))
   const positions = new Set(items.map((item) => item.position))
 
@@ -524,9 +1224,182 @@ export const validateLandingContentMutation = (value: unknown): value is Landing
     return false
   }
 
-  return value.sections.every((section) => (
-    'items' in section ? hasSafeItemOrdering(section.items) : true
-  ))
+  if (value.sectionOrder !== undefined && new Set(value.sectionOrder).size !== LANDING_SECTION_ORDER.length) {
+    return false
+  }
+
+  return value.sections.every((section) => {
+    if ('items' in section && !hasSafeItemOrdering(section.items)) {
+      return false
+    }
+    if (section.key === 'ourLocations') {
+      return hasSafeItemOrdering(section.branches) && hasSafeItemOrdering(section.reassurance)
+    }
+    return true
+  })
+}
+
+export type HeroEditorSubTab = 'copy' | 'slides' | 'campaigns' | 'metrics'
+
+export interface CmsValidationIssue {
+  path: string
+  sectionKey: LandingSectionKey | null
+  heroSubTab?: HeroEditorSubTab
+  fieldPath: string
+  itemIndex?: number
+  locale?: 'id' | 'en'
+  message: string
+}
+
+const IDENTIFIER_ARRAY_KEYS = new Set(['items', 'slideItems', 'cards', 'branches', 'reassurance'])
+
+const parseLandingErrorPointer = (pointer: string, message: string): CmsValidationIssue => {
+  const path = pointer || ''
+  const segments = path.replace(/^\//, '').split('/').filter(Boolean)
+
+  if (segments[0] === 'sections' && /^\d+$/.test(segments[1] ?? '')) {
+    const sectionIndex = Number(segments[1])
+    const sectionKey: LandingSectionKey | null = LANDING_SECTION_ORDER[sectionIndex] ?? null
+    const rel = segments.slice(2)
+
+    let locale: 'id' | 'en' | undefined
+    if (rel.length >= 2) {
+      const last = rel[rel.length - 1]
+      const prev = rel[rel.length - 2]
+      const parent = rel.length >= 3 ? rel[rel.length - 3] : undefined
+      const isIdentifierField = last === 'id'
+        && /^\d+$/.test(prev ?? '')
+        && parent !== undefined
+        && IDENTIFIER_ARRAY_KEYS.has(parent)
+
+      if (last === 'en' || (last === 'id' && !isIdentifierField)) {
+        locale = last
+        rel.pop()
+      }
+    }
+
+    let heroSubTab: HeroEditorSubTab | undefined
+    if (sectionKey === 'hero') {
+      const topField = rel[0]
+      if (topField === 'slideItems' || topField === 'slides') {
+        heroSubTab = 'slides'
+      } else if (topField === 'campaigns') {
+        heroSubTab = 'campaigns'
+      } else if (topField === 'items') {
+        heroSubTab = 'metrics'
+      } else {
+        heroSubTab = 'copy'
+      }
+    }
+
+    const firstIndexSegment = rel.find((segment) => /^\d+$/.test(segment))
+    const itemIndex = firstIndexSegment !== undefined ? Number(firstIndexSegment) : undefined
+
+    return {
+      path,
+      sectionKey,
+      ...(heroSubTab !== undefined ? { heroSubTab } : {}),
+      fieldPath: rel.join('.'),
+      ...(itemIndex !== undefined ? { itemIndex } : {}),
+      ...(locale !== undefined ? { locale } : {}),
+      message,
+    }
+  }
+
+  const rootIndex = segments[0] === 'sectionOrder' && /^\d+$/.test(segments[1] ?? '')
+    ? Number(segments[1])
+    : undefined
+
+  return {
+    path,
+    sectionKey: null,
+    fieldPath: segments.join('.'),
+    ...(rootIndex !== undefined ? { itemIndex: rootIndex } : {}),
+    message,
+  }
+}
+
+export const getLandingContentValidationIssues = (value: unknown): CmsValidationIssue[] => {
+  const issues: CmsValidationIssue[] = []
+  const seen = new Set<string>()
+  const pushIssue = (issue: CmsValidationIssue) => {
+    const key = `${issue.path}::${issue.message}`
+    if (!seen.has(key)) {
+      seen.add(key)
+      issues.push(issue)
+    }
+  }
+
+  if (!Value.Check(LandingContentMutationSchema, value)) {
+    for (const err of Value.Errors(LandingContentMutationSchema, value)) {
+      pushIssue(parseLandingErrorPointer(err.path, err.message))
+      if (issues.length >= 50) break
+    }
+  }
+
+  const obj = value as {
+    sectionOrder?: unknown
+    sections?: Array<{
+      key?: string
+      items?: { id: string; position: number }[]
+      branches?: { id: string; position: number }[]
+      reassurance?: { id: string; position: number }[]
+    }>
+  } | null
+
+  if (obj && Array.isArray(obj.sectionOrder)) {
+    const validOrderKeys = obj.sectionOrder.filter(
+      (key): key is LandingSectionKey => typeof key === 'string' && LANDING_SECTION_KEY_SET.has(key),
+    )
+    if (new Set(validOrderKeys).size !== validOrderKeys.length) {
+      pushIssue({
+        path: '/sectionOrder',
+        sectionKey: null,
+        fieldPath: 'sectionOrder',
+        message: 'Urutan section tidak boleh memiliki duplikasi.',
+      })
+    }
+  }
+
+  if (obj && Array.isArray(obj.sections)) {
+    obj.sections.forEach((section, index) => {
+      if (!section) return
+      const sectionKey = typeof section.key === 'string' && LANDING_SECTION_KEY_SET.has(section.key)
+        ? section.key as LandingSectionKey
+        : null
+
+      if (Array.isArray(section.items) && !hasSafeItemOrdering(section.items)) {
+        pushIssue({
+          path: `/sections/${index}/items`,
+          sectionKey,
+          ...(sectionKey === 'hero' ? { heroSubTab: 'metrics' as const } : {}),
+          fieldPath: 'items',
+          message: `Section '${section.key || 'unknown'}': urutan item atau ID item tidak valid.`,
+        })
+      }
+
+      if (section.key === 'ourLocations') {
+        if (Array.isArray(section.branches) && !hasSafeItemOrdering(section.branches)) {
+          pushIssue({
+            path: `/sections/${index}/branches`,
+            sectionKey: 'ourLocations',
+            fieldPath: 'branches',
+            message: "Section 'ourLocations': urutan cabang atau ID cabang tidak valid.",
+          })
+        }
+        if (Array.isArray(section.reassurance) && !hasSafeItemOrdering(section.reassurance)) {
+          pushIssue({
+            path: `/sections/${index}/reassurance`,
+            sectionKey: 'ourLocations',
+            fieldPath: 'reassurance',
+            message: "Section 'ourLocations': urutan poin kenyamanan atau ID tidak valid.",
+          })
+        }
+      }
+    })
+  }
+
+  return issues
 }
 
 export const getLandingContentMutationErrors = (value: unknown): string[] => {
@@ -547,11 +1420,37 @@ export const getLandingContentMutationErrors = (value: unknown): string[] => {
     }
   }
 
-  const obj = value as { sections?: Array<{ key?: string; items?: Static<typeof LandingItemSchema>[] }> } | null
+  const obj = value as {
+    sectionOrder?: unknown
+    sections?: Array<{
+      key?: string
+      items?: { id: string; position: number }[]
+      branches?: { id: string; position: number }[]
+      reassurance?: { id: string; position: number }[]
+    }>
+  } | null
+
+  if (obj && Array.isArray(obj.sectionOrder)) {
+    const validOrderKeys = obj.sectionOrder.filter(
+      (key): key is LandingSectionKey => typeof key === 'string' && LANDING_SECTION_KEY_SET.has(key),
+    )
+    if (new Set(validOrderKeys).size !== validOrderKeys.length) {
+      pushError("Field 'sectionOrder': urutan section tidak boleh memiliki duplikasi.")
+    }
+  }
+
   if (obj && Array.isArray(obj.sections)) {
     for (const section of obj.sections) {
       if (section && Array.isArray(section.items) && !hasSafeItemOrdering(section.items)) {
         pushError(`Section '${section.key || 'unknown'}': urutan item atau ID item tidak valid.`)
+      }
+      if (section && section.key === 'ourLocations') {
+        if (Array.isArray(section.branches) && !hasSafeItemOrdering(section.branches)) {
+          pushError("Section 'ourLocations': urutan cabang atau ID cabang tidak valid.")
+        }
+        if (Array.isArray(section.reassurance) && !hasSafeItemOrdering(section.reassurance)) {
+          pushError("Section 'ourLocations': urutan poin kenyamanan atau ID tidak valid.")
+        }
       }
     }
   }
@@ -615,6 +1514,17 @@ const normalizeLandingMediaValue = (rawMedia: unknown): LandingMedia | undefined
   }
 }
 
+const normalizeOptionalString = (value: unknown): string | undefined => (
+  typeof value === 'string' ? value.trim() : undefined
+)
+
+const normalizeLocalizedArray = (rawList: unknown): LocalizedText[] | undefined => {
+  if (!Array.isArray(rawList)) return undefined
+  return rawList
+    .map((entry) => normalizeLocalizedPair(entry, false))
+    .filter((entry): entry is LocalizedText => entry !== undefined)
+}
+
 const normalizeRepeaterItems = (rawItems: unknown, sectionKey: string): Static<typeof LandingItemSchema>[] => {
   if (!Array.isArray(rawItems)) return []
   const usedIds = new Set<string>()
@@ -626,6 +1536,72 @@ const normalizeRepeaterItems = (rawItems: unknown, sectionKey: string): Static<t
       position: index,
       title: normalizeLocalizedPair(item.title, true),
       description: normalizeLocalizedPair(item.description, true),
+      ...(media !== undefined ? { media } : {}),
+    }
+  })
+}
+
+const normalizeSupportExplorerItems = (rawItems: unknown): SupportExplorerItem[] => {
+  if (!Array.isArray(rawItems)) return []
+  const usedIds = new Set<string>()
+  return rawItems.map((rawItem, index) => {
+    const item = (rawItem && typeof rawItem === 'object') ? rawItem as Record<string, unknown> : {}
+    const media = normalizeLandingMediaValue(item.media)
+    const actionUrl = normalizeOptionalString(item.actionUrl)
+    return {
+      id: sanitizeCmsIdentifier(item.id, 'supportExplorer-item', index, usedIds),
+      position: index,
+      title: normalizeLocalizedPair(item.title, true),
+      description: normalizeLocalizedPair(item.description, true),
+      ...(media !== undefined ? { media } : {}),
+      ...(actionUrl !== undefined ? { actionUrl } : {}),
+    }
+  })
+}
+
+const normalizeCareJourneyItems = (rawItems: unknown): CareJourneyItem[] => {
+  if (!Array.isArray(rawItems)) return []
+  const usedIds = new Set<string>()
+  return rawItems.map((rawItem, index) => {
+    const item = (rawItem && typeof rawItem === 'object') ? rawItem as Record<string, unknown> : {}
+    const media = normalizeLandingMediaValue(item.media)
+    const points = normalizeLocalizedArray(item.points)
+    return {
+      id: sanitizeCmsIdentifier(item.id, 'careJourney-item', index, usedIds),
+      position: index,
+      title: normalizeLocalizedPair(item.title, true),
+      description: normalizeLocalizedPair(item.description, true),
+      ...(media !== undefined ? { media } : {}),
+      ...(points !== undefined ? { points } : {}),
+    }
+  })
+}
+
+const normalizeOurLocationsBranches = (rawBranches: unknown): LandingLocationBranch[] => {
+  if (!Array.isArray(rawBranches)) return []
+  const usedIds = new Set<string>()
+  return rawBranches.map((rawBranch, index) => {
+    const branch = (rawBranch && typeof rawBranch === 'object') ? rawBranch as Record<string, unknown> : {}
+    const media = normalizeLandingMediaValue(branch.media)
+    const mapsUrl = normalizeOptionalString(branch.mapsUrl)
+    const ctaLabel = normalizeLocalizedPair(branch.ctaLabel, false)
+    const ctaUrl = normalizeOptionalString(branch.ctaUrl)
+    const highlights = normalizeLocalizedArray(branch.highlights) ?? []
+
+    return {
+      id: sanitizeCmsIdentifier(branch.id, 'branch', index, usedIds),
+      position: index,
+      ...(typeof branch.visible === 'boolean' ? { visible: branch.visible } : {}),
+      status: branch.status === 'opening_soon' ? 'opening_soon' : 'active',
+      badge: normalizeLocalizedPair(branch.badge, true),
+      city: normalizeLocalizedPair(branch.city, true),
+      name: normalizeLocalizedPair(branch.name, true),
+      description: normalizeLocalizedPair(branch.description, true),
+      address: normalizeLocalizedPair(branch.address, true),
+      ...(mapsUrl !== undefined ? { mapsUrl } : {}),
+      highlights,
+      ...(ctaLabel !== undefined ? { ctaLabel } : {}),
+      ...(ctaUrl !== undefined ? { ctaUrl } : {}),
       ...(media !== undefined ? { media } : {}),
     }
   })
@@ -727,6 +1703,8 @@ export const generateSafeCmsId = (prefix = 'item'): string => {
   return `${safePrefix}-${randomSuffix}`.slice(0, 128)
 }
 
+const LEGACY_LANDING_SECTION_KEYS = LANDING_SECTION_ORDER.slice(0, 9)
+
 /**
  * Normalizes a landing CMS editor payload before saving or publishing:
  * re-indexes repeater positions, repairs duplicate/invalid identifiers,
@@ -748,16 +1726,22 @@ export const normalizeLandingContentMutation = <T extends { sections?: unknown }
     }
   }
 
+  if (LEGACY_LANDING_SECTION_KEYS.every((key) => byKey.has(key)) && !byKey.has('ourLocations')) {
+    byKey.set('ourLocations', getDefaultLandingSection('ourLocations') as unknown as Record<string, unknown>)
+  }
+
   const orderedSections = LANDING_SECTION_ORDER.every((key) => byKey.has(key))
     ? LANDING_SECTION_ORDER.map((key) => byKey.get(key)!)
     : inputSections
 
   const normalizedSections = orderedSections.map((section) => {
     const key = typeof section.key === 'string' ? section.key : ''
+    const eyebrow = normalizeLocalizedPair(section.eyebrow, false)
     const media = normalizeLandingMediaValue(section.media)
     const baseSection = {
       key,
       visible: typeof section.visible === 'boolean' ? section.visible : true,
+      ...(eyebrow !== undefined ? { eyebrow } : {}),
       headline: normalizeLocalizedPair(section.headline, true),
       description: normalizeLocalizedPair(section.description, true),
       ...(media !== undefined ? { media } : {}),
@@ -784,29 +1768,60 @@ export const normalizeLandingContentMutation = <T extends { sections?: unknown }
       }
     }
 
-    if (key === 'clientStories') {
-      const items = normalizeRepeaterItems(section.items, key)
-      const raw = (section.display && typeof section.display === 'object' ? section.display : null) as Record<string, unknown> | null
-      const count = Number(raw?.homepageCount)
-      const keys = new Set(items.map(testimonialKey))
+    if (key === 'supportExplorer') {
+      const actionLabel = normalizeLocalizedPair(section.actionLabel, false)
       return {
         ...baseSection,
-        ...(raw ? {
+        ...(actionLabel !== undefined ? { actionLabel } : {}),
+        items: normalizeSupportExplorerItems(section.items),
+      }
+    }
+
+    if (key === 'featuredPsychologists') {
+      const viewAllLabel = normalizeLocalizedPair(section.viewAllLabel, false)
+      const viewAllUrl = normalizeOptionalString(section.viewAllUrl)
+      return {
+        ...baseSection,
+        ...(viewAllLabel !== undefined ? { viewAllLabel } : {}),
+        ...(viewAllUrl !== undefined ? { viewAllUrl } : {}),
+      }
+    }
+
+    if (key === 'careJourney') {
+      const stepLabel = normalizeLocalizedPair(section.stepLabel, false)
+      return {
+        ...baseSection,
+        ...(stepLabel !== undefined ? { stepLabel } : {}),
+        items: normalizeCareJourneyItems(section.items),
+      }
+    }
+
+    if (key === 'clientStories') {
+      const items = normalizeRepeaterItems(section.items, key)
+      const rawDisplay = (section.display && typeof section.display === 'object' ? section.display : null) as Record<string, unknown> | null
+      const count = Number(rawDisplay?.homepageCount)
+      const keys = new Set(items.map(testimonialKey))
+      const reviewPrompt = normalizeLocalizedPair(section.reviewPrompt, false)
+      const googleRatingLabel = normalizeLocalizedPair(section.googleRatingLabel, false)
+      const googleActionLabel = normalizeLocalizedPair(section.googleActionLabel, false)
+      const googleActionUrl = normalizeOptionalString(section.googleActionUrl)
+      return {
+        ...baseSection,
+        ...(rawDisplay ? {
           display: {
             homepageCount: Number.isInteger(count) ? Math.min(Math.max(count, 3), TESTIMONIALS_HOMEPAGE_MAX) : TESTIMONIALS_HOMEPAGE_DEFAULT,
-            hiddenKeys: Array.isArray(raw.hiddenKeys) ? raw.hiddenKeys.filter((key): key is string => typeof key === 'string' && keys.has(key)) : [],
+            hiddenKeys: Array.isArray(rawDisplay.hiddenKeys) ? rawDisplay.hiddenKeys.filter((k): k is string => typeof k === 'string' && keys.has(k)) : [],
           },
         } : {}),
+        ...(reviewPrompt !== undefined ? { reviewPrompt } : {}),
+        ...(googleRatingLabel !== undefined ? { googleRatingLabel } : {}),
+        ...(googleActionLabel !== undefined ? { googleActionLabel } : {}),
+        ...(googleActionUrl !== undefined ? { googleActionUrl } : {}),
         items,
       }
     }
 
-    if (
-      key === 'supportExplorer'
-      || key === 'carePromise'
-      || key === 'careJourney'
-      || key === 'frequentlyAskedQuestions'
-    ) {
+    if (key === 'carePromise' || key === 'frequentlyAskedQuestions') {
       return {
         ...baseSection,
         items: normalizeRepeaterItems(section.items, key),
@@ -814,28 +1829,70 @@ export const normalizeLandingContentMutation = <T extends { sections?: unknown }
     }
 
     if (key === 'consultationReassurance') {
+      const primaryCtaUrl = normalizeOptionalString(section.primaryCtaUrl)
+      const included = normalizeLocalizedArray(section.included)
+      const onlineTitle = normalizeLocalizedPair(section.onlineTitle, false)
+      const onlineDescription = normalizeLocalizedPair(section.onlineDescription, false)
+      const offlineTitle = normalizeLocalizedPair(section.offlineTitle, false)
+      const offlineDescription = normalizeLocalizedPair(section.offlineDescription, false)
+      const imageCaption = normalizeLocalizedPair(section.imageCaption, false)
       return {
         ...baseSection,
         sessionLabel: normalizeLocalizedPair(section.sessionLabel, true),
         price: normalizeLocalizedPair(section.price, true),
         priceUnit: normalizeLocalizedPair(section.priceUnit, true),
         primaryCta: normalizeLocalizedPair(section.primaryCta, true),
+        ...(primaryCtaUrl !== undefined ? { primaryCtaUrl } : {}),
+        ...(included && included.length > 0 ? { included } : {}),
+        ...(onlineTitle !== undefined ? { onlineTitle } : {}),
+        ...(onlineDescription !== undefined ? { onlineDescription } : {}),
+        ...(offlineTitle !== undefined ? { offlineTitle } : {}),
+        ...(offlineDescription !== undefined ? { offlineDescription } : {}),
+        ...(imageCaption !== undefined ? { imageCaption } : {}),
       }
     }
 
     if (key === 'closingInvitation') {
+      const bookingCta = normalizeLocalizedPair(section.bookingCta, false)
+      const bookingCtaUrl = normalizeOptionalString(section.bookingCtaUrl)
+      const primaryCtaUrl = normalizeOptionalString(section.primaryCtaUrl)
+      const contactUrl = normalizeOptionalString(section.contactUrl)
       return {
         ...baseSection,
+        ...(bookingCta !== undefined ? { bookingCta } : {}),
+        ...(bookingCtaUrl !== undefined ? { bookingCtaUrl } : {}),
         primaryCta: normalizeLocalizedPair(section.primaryCta, true),
+        ...(primaryCtaUrl !== undefined ? { primaryCtaUrl } : {}),
         contact: normalizeLocalizedPair(section.contact, true),
+        ...(contactUrl !== undefined ? { contactUrl } : {}),
+      }
+    }
+
+    if (key === 'ourLocations') {
+      const addressLabel = normalizeLocalizedPair(section.addressLabel, false)
+      const openMapsLabel = normalizeLocalizedPair(section.openMapsLabel, false)
+      return {
+        ...baseSection,
+        ...(addressLabel !== undefined ? { addressLabel } : {}),
+        ...(openMapsLabel !== undefined ? { openMapsLabel } : {}),
+        branches: normalizeOurLocationsBranches(section.branches),
+        reassurance: normalizeRepeaterItems(section.reassurance, `${key}-reassurance`),
       }
     }
 
     return baseSection
   })
 
+  const rawRecord = raw as Record<string, unknown>
+  const normalizedSectionOrder = Array.isArray(rawRecord.sectionOrder)
+    ? resolveLandingSectionOrder({
+        sectionOrder: rawRecord.sectionOrder.filter((entry): entry is string => typeof entry === 'string'),
+      })
+    : undefined
+
   return {
     sections: normalizedSections,
+    ...(normalizedSectionOrder !== undefined ? { sectionOrder: normalizedSectionOrder } : {}),
   } as T
 }
 

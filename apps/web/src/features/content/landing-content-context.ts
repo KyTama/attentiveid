@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react'
 import type { LandingContentMutation } from '@attentiveid/shared'
+export { sanitizeCmsHref, isExternalCmsHref, isHttpExternalCmsHref } from './safe-cms-url'
 
 type LandingSection = LandingContentMutation['sections'][number]
 type LandingSectionKey = LandingSection['key']
@@ -8,6 +9,8 @@ type LandingSectionFor<Key extends LandingSectionKey> = Extract<LandingSection, 
 export interface LandingContentContextValue {
   content: LandingContentMutation
   locale: 'id' | 'en'
+  activeHeroSlideIndex?: number
+  onActiveHeroSlideChange?: (index: number, slideId?: string) => void
 }
 
 export const LandingContentContext = createContext<LandingContentContextValue | null>(null)

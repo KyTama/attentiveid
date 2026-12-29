@@ -82,10 +82,12 @@ describeIntegration('shared content live PostgreSQL contract', () => {
 
     expect(landing?.revision.status).toBe('published')
     expect(landing?.revision.revisionNumber).toBe(1)
+    expect(landing?.content.sections).toHaveLength(10)
     expect(landing?.content.sections[0].key).toBe('hero')
     expect(landing?.content.sections[0].items).toHaveLength(4)
     expect(landing?.content.sections[6].key).toBe('consultationReassurance')
     expect(landing?.content.sections[6].price.en).toBe('IDR 250,000')
+    expect(landing?.content.sections[9].key).toBe('ourLocations')
   })
 
   test('searches localized areas of experience through the canonical PostgreSQL source', async () => {

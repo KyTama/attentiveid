@@ -3,8 +3,10 @@ import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import {
     CONTENT_LOCALES,
     LANDING_SECTION_ORDER,
+    normalizeLandingContentMutation,
     validateLandingContentMutation,
     type LandingContentMutation,
+    type LandingSectionKey,
     type LocalizedText
 } from '@attentiveid/shared';
 import * as schema from '../db/schema';
@@ -81,16 +83,77 @@ export const decodeHeroExtraPayload = (raw: string | null | undefined): Record<s
     }
 };
 
+const buildSectionExtraPayload = (section: LandingSectionInput): Record<string, unknown> | null => {
+    const extra: Record<string, unknown> = {};
+
+    if ('eyebrow' in section && section.eyebrow !== undefined) {
+        extra.eyebrow = section.eyebrow;
+    }
+
+    if (section.key === 'supportExplorer') {
+        if (section.actionLabel !== undefined) extra.actionLabel = section.actionLabel;
+        if (section.items.some((item) => item.actionUrl !== undefined)) {
+            extra.itemExtras = section.items.map((item) => (
+                item.actionUrl !== undefined ? { actionUrl: item.actionUrl } : {}
+            ));
+        }
+    } else if (section.key === 'featuredPsychologists') {
+        if (section.viewAllLabel !== undefined) extra.viewAllLabel = section.viewAllLabel;
+        if (section.viewAllUrl !== undefined) extra.viewAllUrl = section.viewAllUrl;
+    } else if (section.key === 'careJourney') {
+        if (section.stepLabel !== undefined) extra.stepLabel = section.stepLabel;
+        if (section.items.some((item) => item.points !== undefined)) {
+            extra.itemExtras = section.items.map((item) => (
+                item.points !== undefined ? { points: item.points } : {}
+            ));
+        }
+    } else if (section.key === 'clientStories') {
+        if (section.reviewPrompt !== undefined) extra.reviewPrompt = section.reviewPrompt;
+        if (section.googleRatingLabel !== undefined) extra.googleRatingLabel = section.googleRatingLabel;
+        if (section.googleActionLabel !== undefined) extra.googleActionLabel = section.googleActionLabel;
+        if (section.googleActionUrl !== undefined) extra.googleActionUrl = section.googleActionUrl;
+    } else if (section.key === 'consultationReassurance') {
+        if (section.primaryCtaUrl !== undefined) extra.primaryCtaUrl = section.primaryCtaUrl;
+        if (section.included !== undefined) extra.included = section.included;
+        if (section.onlineTitle !== undefined) extra.onlineTitle = section.onlineTitle;
+        if (section.onlineDescription !== undefined) extra.onlineDescription = section.onlineDescription;
+        if (section.offlineTitle !== undefined) extra.offlineTitle = section.offlineTitle;
+        if (section.offlineDescription !== undefined) extra.offlineDescription = section.offlineDescription;
+        if (section.imageCaption !== undefined) extra.imageCaption = section.imageCaption;
+    } else if (section.key === 'closingInvitation') {
+        if (section.bookingCta !== undefined) extra.bookingCta = section.bookingCta;
+        if (section.bookingCtaUrl !== undefined) extra.bookingCtaUrl = section.bookingCtaUrl;
+        if (section.primaryCtaUrl !== undefined) extra.primaryCtaUrl = section.primaryCtaUrl;
+        if (section.contactUrl !== undefined) extra.contactUrl = section.contactUrl;
+    } else if (section.key === 'ourLocations') {
+        if (section.addressLabel !== undefined) extra.addressLabel = section.addressLabel;
+        if (section.openMapsLabel !== undefined) extra.openMapsLabel = section.openMapsLabel;
+        extra.branches = section.branches;
+        extra.reassurance = section.reassurance;
+    }
+
+    return Object.keys(extra).length > 0 ? extra : null;
+};
+
 export const mapLandingSectionMutation = (section: LandingSectionInput, position: number) => {
     const heroExtraJson = encodeHeroExtraPayload(section);
+    const extra = buildSectionExtraPayload(section);
+    const branchMedia = section.key === 'ourLocations'
+        ? section.branches.flatMap((branch) => (
+            branch.media ? [{ position: branch.position, media: branch.media }] : []
+        ))
+        : undefined;
+
     return {
         section: {
             key: section.key,
             position,
-            visible: section.visible
+            visible: section.visible,
+            extra
         },
         media: 'media' in section ? section.media : undefined,
         slides: 'slides' in section ? section.slides : undefined,
+        branchMedia,
         translations: CONTENT_LOCALES.map((locale) => ({
             locale,
             headline: section.headline[locale],
@@ -187,6 +250,7 @@ interface DrizzleLandingSectionRow {
     key: typeof LANDING_SECTION_ORDER[number];
     position: number;
     visible: boolean;
+    extra?: Record<string, unknown> | null;
     translations: DrizzleLandingTranslationRow[];
     items: DrizzleLandingItemRow[];
 }
@@ -212,6 +276,7 @@ interface DrizzleLandingRevisionRow {
     revisionNumber: number;
     basedOnRevisionId: string | null;
     status: LandingRevisionStatus;
+    sectionOrder?: LandingSectionKey[] | null;
     createdAt: string;
     publishedAt: string | null;
     sections: DrizzleLandingSectionRow[];
@@ -229,6 +294,36 @@ const localizedFromRows = <Row extends { locale: typeof CONTENT_LOCALES[number] 
     return id && en ? { id, en } : null;
 };
 
+const mediaFromAttachment = (att: DrizzleMediaAttachmentRow | undefined) => (
+    att?.mediaObject
+        ? {
+            reference: att.mediaObject.objectKey || att.mediaObject.publicUrl || '',
+            width: att.mediaObject.width,
+            height: att.mediaObject.height,
+            alt: {
+                id: att.mediaObject.altId,
+                en: att.mediaObject.altEn,
+            }
+        }
+        : undefined
+);
+
+const pickExtraRecord = (raw: unknown): Record<string, unknown> => (
+    raw && typeof raw === 'object' && !Array.isArray(raw)
+        ? raw as Record<string, unknown>
+        : {}
+);
+
+const pickDefined = (extra: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> => {
+    const out: Record<string, unknown> = {};
+    for (const key of keys) {
+        if (extra[key] !== undefined) {
+            out[key] = extra[key];
+        }
+    }
+    return out;
+};
+
 const mapSectionRow = (section: DrizzleLandingSectionRow, mediaAttachments?: DrizzleMediaAttachmentRow[]) => {
     const headline = localizedFromRows(section.translations, (row) => row.headline);
     const description = localizedFromRows(section.translations, (row) => row.description);
@@ -236,21 +331,18 @@ const mapSectionRow = (section: DrizzleLandingSectionRow, mediaAttachments?: Dri
         return null;
     }
 
+    const sectionExtra = pickExtraRecord(section.extra);
+    const itemExtras = Array.isArray(sectionExtra.itemExtras)
+        ? sectionExtra.itemExtras.map((entry) => pickExtraRecord(entry))
+        : [];
+
     const activeMedia = (mediaAttachments || []).filter((att) => !att.detachedAt && att.mediaObject);
-    const sectionMediaAtt = activeMedia.find((att) => att.role === section.key && att.position === 0);
-    const sectionMedia = sectionMediaAtt?.mediaObject ? {
-        reference: sectionMediaAtt.mediaObject.objectKey || sectionMediaAtt.mediaObject.publicUrl || '',
-        width: sectionMediaAtt.mediaObject.width,
-        height: sectionMediaAtt.mediaObject.height,
-        alt: {
-            id: sectionMediaAtt.mediaObject.altId,
-            en: sectionMediaAtt.mediaObject.altEn,
-        }
-    } : undefined;
+    const sectionMedia = mediaFromAttachment(activeMedia.find((att) => att.role === section.key && att.position === 0));
 
     const base = {
         key: section.key,
         visible: section.visible,
+        ...(sectionExtra.eyebrow !== undefined ? { eyebrow: sectionExtra.eyebrow } : {}),
         headline,
         description,
         ...(sectionMedia ? { media: sectionMedia } : {})
@@ -260,23 +352,21 @@ const mapSectionRow = (section: DrizzleLandingSectionRow, mediaAttachments?: Dri
         const itemDescription = localizedFromRows(item.translations, (row) => row.description);
         if (!title || !itemDescription) return null;
 
-        const itemMediaAtt = activeMedia.find((att) => att.role === `${section.key}_item` && att.position === item.position);
-        const itemMedia = itemMediaAtt?.mediaObject ? {
-            reference: itemMediaAtt.mediaObject.objectKey || itemMediaAtt.mediaObject.publicUrl || '',
-            width: itemMediaAtt.mediaObject.width,
-            height: itemMediaAtt.mediaObject.height,
-            alt: {
-                id: itemMediaAtt.mediaObject.altId,
-                en: itemMediaAtt.mediaObject.altEn,
-            }
-        } : undefined;
+        const itemMedia = mediaFromAttachment(activeMedia.find((att) => att.role === `${section.key}_item` && att.position === item.position));
+        const itemExtra = itemExtras[item.position] ?? {};
 
         return {
             id: item.id,
             position: item.position,
             title,
             description: itemDescription,
-            ...(itemMedia ? { media: itemMedia } : {})
+            ...(itemMedia ? { media: itemMedia } : {}),
+            ...(section.key === 'supportExplorer' && typeof itemExtra.actionUrl === 'string'
+                ? { actionUrl: itemExtra.actionUrl }
+                : {}),
+            ...(section.key === 'careJourney' && Array.isArray(itemExtra.points)
+                ? { points: itemExtra.points }
+                : {})
         };
     });
     if (items.some((item) => item === null)) {
@@ -293,15 +383,7 @@ const mapSectionRow = (section: DrizzleLandingSectionRow, mediaAttachments?: Dri
             .sort((a, b) => a.position - b.position);
 
         const slides = heroSlideAtts.length > 0
-            ? heroSlideAtts.map((att) => ({
-                reference: att.mediaObject!.objectKey || att.mediaObject!.publicUrl || '',
-                width: att.mediaObject!.width,
-                height: att.mediaObject!.height,
-                alt: {
-                    id: att.mediaObject!.altId,
-                    en: att.mediaObject!.altEn,
-                }
-            }))
+            ? heroSlideAtts.map((att) => mediaFromAttachment(att)!)
             : undefined;
 
         return primaryCta && secondaryCta
@@ -316,34 +398,101 @@ const mapSectionRow = (section: DrizzleLandingSectionRow, mediaAttachments?: Dri
             }
             : null;
     }
+    if (section.key === 'featuredPsychologists') {
+        return {
+            ...base,
+            ...pickDefined(sectionExtra, ['viewAllLabel', 'viewAllUrl'])
+        };
+    }
     if (section.key === 'consultationReassurance') {
         const sessionLabel = localizedFromRows(section.translations, (row) => row.sessionLabel);
         const price = localizedFromRows(section.translations, (row) => row.price);
         const priceUnit = localizedFromRows(section.translations, (row) => row.priceUnit);
         const primaryCta = localizedFromRows(section.translations, (row) => row.primaryCta);
         return sessionLabel && price && priceUnit && primaryCta
-            ? { ...base, key: section.key, sessionLabel, price, priceUnit, primaryCta }
+            ? {
+                ...base,
+                key: section.key,
+                sessionLabel,
+                price,
+                priceUnit,
+                primaryCta,
+                ...pickDefined(sectionExtra, [
+                    'primaryCtaUrl',
+                    'included',
+                    'onlineTitle',
+                    'onlineDescription',
+                    'offlineTitle',
+                    'offlineDescription',
+                    'imageCaption',
+                ])
+            }
             : null;
     }
     if (section.key === 'closingInvitation') {
         const primaryCta = localizedFromRows(section.translations, (row) => row.primaryCta);
         const contact = localizedFromRows(section.translations, (row) => row.contact);
-        return primaryCta && contact ? { ...base, key: section.key, primaryCta, contact } : null;
+        return primaryCta && contact
+            ? {
+                ...base,
+                key: section.key,
+                ...pickDefined(sectionExtra, ['bookingCta', 'bookingCtaUrl', 'primaryCtaUrl', 'contactUrl']),
+                primaryCta,
+                contact
+            }
+            : null;
     }
     if (section.key === 'clientStories') {
         const display = decodeTestimonialDisplay(section.translations.find((row) => row.contact)?.contact);
-        return { ...base, key: section.key, ...(display ? { display } : {}), items: items.filter((item) => item !== null) };
+        return {
+            ...base,
+            key: section.key,
+            ...(display ? { display } : {}),
+            ...pickDefined(sectionExtra, ['reviewPrompt', 'googleRatingLabel', 'googleActionLabel', 'googleActionUrl']),
+            items: items.filter((item) => item !== null)
+        };
     }
-    if (section.key === 'supportExplorer'
-        || section.key === 'carePromise'
-        || section.key === 'careJourney'
-        || section.key === 'frequentlyAskedQuestions') {
+    if (section.key === 'supportExplorer') {
+        return {
+            ...base,
+            key: section.key,
+            ...pickDefined(sectionExtra, ['actionLabel']),
+            items: items.filter((item) => item !== null)
+        };
+    }
+    if (section.key === 'careJourney') {
+        return {
+            ...base,
+            key: section.key,
+            ...pickDefined(sectionExtra, ['stepLabel']),
+            items: items.filter((item) => item !== null)
+        };
+    }
+    if (section.key === 'carePromise' || section.key === 'frequentlyAskedQuestions') {
         return { ...base, key: section.key, items: items.filter((item) => item !== null) };
+    }
+    if (section.key === 'ourLocations') {
+        const rawBranches = Array.isArray(sectionExtra.branches) ? sectionExtra.branches : [];
+        const hydratedBranches = rawBranches.map((rawBranch) => {
+            const branch = pickExtraRecord(rawBranch);
+            const position = typeof branch.position === 'number' ? branch.position : -1;
+            const branchMedia = mediaFromAttachment(
+                activeMedia.find((att) => att.role === 'ourLocations_branch' && att.position === position)
+            );
+            return branchMedia ? { ...branch, media: branchMedia } : branch;
+        });
+        return {
+            ...base,
+            key: section.key,
+            ...pickDefined(sectionExtra, ['addressLabel', 'openMapsLabel']),
+            branches: hydratedBranches,
+            reassurance: Array.isArray(sectionExtra.reassurance) ? sectionExtra.reassurance : []
+        };
     }
     return base;
 };
 
-const toProjection = (revision: DrizzleLandingRevisionRow | null | undefined): LandingRevisionProjection | null => {
+export const toProjection = (revision: DrizzleLandingRevisionRow | null | undefined): LandingRevisionProjection | null => {
     if (!revision) {
         return null;
     }
@@ -354,7 +503,12 @@ const toProjection = (revision: DrizzleLandingRevisionRow | null | undefined): L
         return null;
     }
 
-    const content = { sections: mappedSections };
+    const sectionOrder = Array.isArray(revision.sectionOrder) ? revision.sectionOrder : undefined;
+    const rawContent = {
+        sections: mappedSections,
+        ...(sectionOrder ? { sectionOrder } : {})
+    };
+    const content = normalizeLandingContentMutation(rawContent);
     if (!validateLandingContentMutation(content)) {
         return null;
     }

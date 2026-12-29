@@ -31,7 +31,8 @@ import {
     PSYCHOLOGIST_TIERS,
     USER_ROLES,
     USER_STATUSES,
-    WEBHOOK_DELIVERY_STATUSES
+    WEBHOOK_DELIVERY_STATUSES,
+    type LandingSectionKey
 } from '@attentiveid/shared';
 
 export const contentLocaleEnum = pgEnum('content_locale', CONTENT_LOCALES);
@@ -76,6 +77,7 @@ export const landingRevisions = pgTable('landing_revisions', {
     basedOnRevisionId: uuid('based_on_revision_id').references((): AnyPgColumn => landingRevisions.id, { onDelete: 'restrict' }),
     revisionNumber: integer('revision_number').notNull(),
     status: landingRevisionStatusEnum('status').default('draft').notNull(),
+    sectionOrder: jsonb('section_order').$type<LandingSectionKey[] | null>(),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
     publishedAt: timestamp('published_at', { withTimezone: true, mode: 'string' })
 }, (table) => [
@@ -93,13 +95,14 @@ export const landingSections = pgTable('landing_sections', {
     key: landingSectionKeyEnum('key').notNull(),
     position: integer('position').notNull(),
     visible: boolean('visible').default(true).notNull(),
+    extra: jsonb('extra').$type<Record<string, unknown> | null>(),
     ...auditTimestamps
 }, (table) => [
     unique('landing_sections_revision_key_unique').on(table.landingRevisionId, table.key),
     unique('landing_sections_revision_position_unique').on(table.landingRevisionId, table.position),
-    check('landing_sections_position_range', sql`${table.position} between 0 and 8`),
+    check('landing_sections_position_range', sql`${table.position} between 0 and 9`),
     check('landing_sections_key_position_match', sql`
-        case ${table.key}
+        case ${table.key}::text
             when 'hero' then 0
             when 'supportExplorer' then 1
             when 'carePromise' then 2
@@ -109,6 +112,7 @@ export const landingSections = pgTable('landing_sections', {
             when 'consultationReassurance' then 6
             when 'frequentlyAskedQuestions' then 7
             when 'closingInvitation' then 8
+            when 'ourLocations' then 9
         end = ${table.position}
     `)
 ]);

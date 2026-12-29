@@ -78,7 +78,7 @@ export function HeroSlideElementsEditor({ slide, onChange, upload }: Props) {
     const own = overrides.get(element.key)?.text
     const long = element.key === 'focusList' || element.key === 'quoteText' || (element.text?.id.length ?? 0) > 30 || element.text?.id.includes('\n')
     return (
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className="grid gap-2 @[30rem]/elements:grid-cols-2">
         {(['id', 'en'] as const).map((language) => {
           const props = {
             'aria-label': `${element.label} (${LANGUAGE_NAMES[language]})`,
@@ -107,7 +107,7 @@ export function HeroSlideElementsEditor({ slide, onChange, upload }: Props) {
   }
 
   return (
-    <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
+    <div className="@container/elements w-full space-y-4 rounded-xl border border-slate-200 bg-white p-4">
       <div className="space-y-2">
         <p className="text-xs font-bold text-slate-800">Foto utama versi English (opsional)</p>
         <p className="text-[11px] text-slate-500">Foto di atas dipakai situs bahasa Indonesia. Kalau di sini kosong, situs English memakai foto yang sama.</p>

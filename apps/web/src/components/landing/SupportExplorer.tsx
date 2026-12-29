@@ -2,7 +2,12 @@ import { motion } from 'framer-motion'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { INTERACTIVE_SPRING } from '@/lib/motion'
-import { useLandingSection } from '@/features/content/landing-content-context'
+import {
+  isExternalCmsHref,
+  isHttpExternalCmsHref,
+  sanitizeCmsHref,
+  useLandingSection,
+} from '@/features/content/landing-content-context'
 import { careAreaServiceLink } from '@/features/our-services/links'
 import type { IntakeConcernId } from '@attentiveid/shared'
 
@@ -45,16 +50,8 @@ function resolveTopicKey(id: string, title: string): string {
   return id
 }
 
-const canonicalOrder: Record<string, number> = {
-  adult: 0,
-  assessment: 1,
-  relationships: 2,
-  child: 3,
-  family: 4,
-  career: 5,
-}
-
 interface SupportTopic {
+  actionUrl?: string
   description: string
   id: string
   originalId?: string
@@ -73,6 +70,7 @@ export function SupportExplorer() {
   const managed = useLandingSection('supportExplorer')
   const topics: SupportTopic[] = managed
     ? [...managed.section.items]
+      .sort((a, b) => a.position - b.position)
       .map((item) => {
         const key = resolveTopicKey(item.id, item.title.en || item.title.id || '')
         return {
@@ -81,32 +79,41 @@ export function SupportExplorer() {
           position: item.position,
           title: item.title[managed.locale],
           description: item.description[managed.locale],
+          actionUrl: item.actionUrl,
           media: item.media,
         }
       })
-      .sort((a, b) => {
-        const priorityA = canonicalOrder[a.id] ?? a.position
-        const priorityB = canonicalOrder[b.id] ?? b.position
-        return priorityA - priorityB
-      })
     : (t('homepage.support.topics', { returnObjects: true }) as SupportTopic[])
+  const eyebrow = managed?.section.eyebrow?.[managed.locale]
   const title = managed?.section.headline[managed.locale] ?? t('homepage.support.title')
   const description = managed?.section.description[managed.locale] ?? t('homepage.support.description')
+  const actionLabel = managed?.section.actionLabel?.[managed.locale] ?? t('homepage.support.action')
 
   return (
     <section className="deferred-section px-5 py-20 lg:px-8 lg:py-28" id="support">
       <div className="mx-auto max-w-7xl">
         <div className="mx-auto max-w-3xl text-center">
+          {eyebrow && (
+            <p className="mb-3 text-xs font-bold uppercase tracking-[0.18em] text-[#946a22]">
+              {eyebrow}
+            </p>
+          )}
           <h2 className="text-balance text-3xl font-bold tracking-tight text-secondary sm:text-4xl lg:text-5xl">{title}</h2>
           <p className="mx-auto mt-4 max-w-2xl text-base leading-relaxed font-[450] text-secondary sm:text-lg">{description}</p>
         </div>
         <ul className="mt-12 grid gap-6 md:grid-cols-2">
           {topics.map((topic, topicIndex) => {
             const assetNumber = topicToAssetNumber[topic.id] ?? topicIndex + 1
+            const actionHref = sanitizeCmsHref(topic.actionUrl, careAreaServiceLink(topic.id))
+            const actionIsExternal = isExternalCmsHref(actionHref)
+            const actionIsHttp = isHttpExternalCmsHref(actionHref)
+            const actionLinkClassName =
+              'inline-flex min-h-11 items-center gap-1.5 text-sm font-bold text-secondary underline decoration-primary underline-offset-4 outline-none hover:text-secondary/90 focus-visible:ring-2 focus-visible:ring-primary'
+
             return (
               <motion.li
                 className="group relative flex flex-col sm:flex-row min-h-[300px] overflow-hidden rounded-2xl border border-secondary/10 bg-[#f5efe5] shadow-xs"
-                key={topic.id}
+                key={topic.originalId ?? topic.id}
                 transition={INTERACTIVE_SPRING}
                 whileHover={{ y: -4 }}
               >
@@ -125,14 +132,24 @@ export function SupportExplorer() {
                   </div>
                   <div className="mt-6 border-t border-secondary/10 pt-4">
                     {/* The services site shows the packages, prices and psychologists for this area. */}
-                    <Link
-                      className="inline-flex min-h-11 items-center gap-1.5 text-sm font-bold text-secondary underline decoration-primary underline-offset-4 outline-none hover:text-secondary/90 focus-visible:ring-2 focus-visible:ring-primary"
-                      to={careAreaServiceLink(topic.id)}
-                    >
-                      {t('homepage.support.action')}
-                      <span aria-hidden="true">→</span>
-                      <span className="sr-only">: {topic.title}</span>
-                    </Link>
+                    {actionIsExternal || actionHref.startsWith('#') ? (
+                      <a
+                        className={actionLinkClassName}
+                        href={actionHref}
+                        rel={actionIsHttp ? 'noopener noreferrer' : undefined}
+                        target={actionIsHttp ? '_blank' : undefined}
+                      >
+                        {actionLabel}
+                        <span aria-hidden="true">→</span>
+                        <span className="sr-only">: {topic.title}</span>
+                      </a>
+                    ) : (
+                      <Link className={actionLinkClassName} to={actionHref}>
+                        {actionLabel}
+                        <span aria-hidden="true">→</span>
+                        <span className="sr-only">: {topic.title}</span>
+                      </Link>
+                    )}
                   </div>
                 </div>
                 <div className="relative aspect-4/3 w-full sm:aspect-auto sm:w-[48%] overflow-hidden bg-secondary/5">

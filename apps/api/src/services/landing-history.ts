@@ -3,9 +3,13 @@
  * Restoring or publishing on a schedule changes ONLY the highlight (hero) section of whatever is live at that moment, and
  * a draft somebody saved is kept.
  */
-import { and, asc, desc, eq, isNotNull, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
-import type { LandingContentMutation } from '@attentiveid/shared';
+import {
+    normalizeLandingContentMutation,
+    type LandingContentMutation,
+    type LandingSectionKey
+} from '@attentiveid/shared';
 import * as schema from '../db/schema';
 import type { AdminCapability } from './authorization-capability';
 
@@ -14,8 +18,39 @@ export type HeroSection = Extract<LandingContentMutation['sections'][number], { 
 export interface LandingVersion {
     id: string;
     number: number;
-    publishedAt: string;
+    publishedAt: string | null;
+    createdAt?: string;
+    status?: 'draft' | 'published' | 'superseded';
     current: boolean;
+    isActiveDraft?: boolean;
+}
+
+export interface LandingRevisionMetadata {
+    id: string;
+    number: number;
+    status: 'draft' | 'published' | 'superseded';
+    createdAt: string;
+    publishedAt: string | null;
+    basedOnRevisionId: string | null;
+}
+
+export interface LandingHistoryRevisionDetail {
+    revision: LandingRevisionMetadata;
+    content: LandingContentMutation;
+    hero: HeroSection | null;
+}
+
+export type LandingRestoreMode = 'draft' | 'section_draft' | 'publish';
+
+export interface LandingRestoreInput {
+    mode: LandingRestoreMode;
+    sectionKey?: LandingSectionKey;
+}
+
+export interface LandingRevisionReadResult {
+    content: LandingContentMutation;
+    publishedAt: string | null;
+    revision?: LandingRevisionMetadata;
 }
 
 export type ScheduleStatus = 'pending' | 'publishing' | 'published' | 'failed' | 'canceled';
@@ -30,9 +65,11 @@ export interface LandingSchedule {
 }
 
 export interface LandingHistory {
-    versions(): Promise<LandingVersion[]>;
+    versions(options?: { includeDrafts?: boolean }): Promise<LandingVersion[]>;
     /** The highlight of one published version, or null when it is unknown or can no longer be read. */
     hero(revisionId: string): Promise<HeroSection | null>;
+    revision?(revisionId: string): Promise<LandingHistoryRevisionDetail | null>;
+    restore?(capability: AdminCapability, revisionId: string, input: LandingRestoreInput): Promise<unknown>;
     publishHero(capability: AdminCapability, hero: HeroSection): Promise<void>;
     /** True when the live homepage would still be valid with this highlight. */
     fits(capability: AdminCapability, hero: HeroSection): Promise<boolean>;
@@ -46,6 +83,15 @@ export interface LandingHistory {
 interface Transitions {
     publishHeroSection(capability: AdminCapability, hero: HeroSection): Promise<unknown>;
     heroFitsPublished(capability: AdminCapability, hero: HeroSection): Promise<boolean>;
+    restoreLandingRevisionToDraft?(
+        capability: AdminCapability,
+        historicalRevisionId: string,
+        sectionKey?: LandingSectionKey
+    ): Promise<unknown>;
+    restoreAndPublishLandingRevision?(
+        capability: AdminCapability,
+        historicalRevisionId: string
+    ): Promise<unknown>;
 }
 
 const iso = (value: string) => new Date(value).toISOString();
@@ -53,18 +99,95 @@ const iso = (value: string) => new Date(value).toISOString();
 export const createLandingHistory = (
     database: PostgresJsDatabase<typeof schema>,
     transitions: Transitions,
-    readRevision: (id: string) => Promise<{ content: LandingContentMutation; publishedAt: string | null } | null>
+    readRevision: (id: string) => Promise<LandingRevisionReadResult | null>
 ): LandingHistory => {
     const { landingRevisions, landingAggregates, landingSchedules } = schema;
 
     return {
-        async versions() {
-            const [aggregate] = await database.select({ current: landingAggregates.publishedRevisionId }).from(landingAggregates)
+        async versions(options) {
+            const includeDrafts = Boolean(options?.includeDrafts);
+            const [aggregate] = await database.select({
+                current: landingAggregates.publishedRevisionId,
+                activeDraft: landingAggregates.activeDraftRevisionId,
+            }).from(landingAggregates)
                 .where(eq(landingAggregates.singletonKey, true)).limit(1);
-            const rows = await database.select({ id: landingRevisions.id, number: landingRevisions.revisionNumber, publishedAt: landingRevisions.publishedAt })
-                .from(landingRevisions).where(isNotNull(landingRevisions.publishedAt))
-                .orderBy(desc(landingRevisions.publishedAt)).limit(200);
-            return rows.map((row) => ({ id: row.id, number: row.number, publishedAt: iso(row.publishedAt!), current: row.id === aggregate?.current }));
+
+            if (!includeDrafts) {
+                const rows = await database.select({
+                    id: landingRevisions.id,
+                    number: landingRevisions.revisionNumber,
+                    createdAt: landingRevisions.createdAt,
+                    publishedAt: landingRevisions.publishedAt,
+                })
+                    .from(landingRevisions).where(isNotNull(landingRevisions.publishedAt))
+                    .orderBy(desc(landingRevisions.publishedAt)).limit(200);
+                return rows.map((row) => ({
+                    id: row.id,
+                    number: row.number,
+                    status: 'published' as const,
+                    createdAt: iso(row.createdAt),
+                    publishedAt: iso(row.publishedAt!),
+                    current: row.id === aggregate?.current,
+                    isActiveDraft: false,
+                }));
+            }
+
+            const publishedRows = await database.select({
+                id: landingRevisions.id,
+                number: landingRevisions.revisionNumber,
+                status: landingRevisions.status,
+                createdAt: landingRevisions.createdAt,
+                publishedAt: landingRevisions.publishedAt,
+            })
+                .from(landingRevisions)
+                .where(isNotNull(landingRevisions.publishedAt))
+                .orderBy(desc(landingRevisions.publishedAt))
+                .limit(200);
+
+            const unpublishedRows = await database.select({
+                id: landingRevisions.id,
+                number: landingRevisions.revisionNumber,
+                status: landingRevisions.status,
+                createdAt: landingRevisions.createdAt,
+                publishedAt: landingRevisions.publishedAt,
+            })
+                .from(landingRevisions)
+                .where(isNull(landingRevisions.publishedAt))
+                .orderBy(desc(landingRevisions.revisionNumber))
+                .limit(30);
+
+            const byId = new Map<string, typeof publishedRows[number]>();
+            for (const row of [...publishedRows, ...unpublishedRows]) {
+                byId.set(row.id, row);
+            }
+
+            if (aggregate?.activeDraft && !byId.has(aggregate.activeDraft)) {
+                const [activeDraftRow] = await database.select({
+                    id: landingRevisions.id,
+                    number: landingRevisions.revisionNumber,
+                    status: landingRevisions.status,
+                    createdAt: landingRevisions.createdAt,
+                    publishedAt: landingRevisions.publishedAt,
+                })
+                    .from(landingRevisions)
+                    .where(eq(landingRevisions.id, aggregate.activeDraft))
+                    .limit(1);
+                if (activeDraftRow) {
+                    byId.set(activeDraftRow.id, activeDraftRow);
+                }
+            }
+
+            return [...byId.values()]
+                .sort((left, right) => right.number - left.number)
+                .map((row) => ({
+                    id: row.id,
+                    number: row.number,
+                    status: row.status,
+                    createdAt: iso(row.createdAt),
+                    publishedAt: row.publishedAt ? iso(row.publishedAt) : null,
+                    current: row.id === aggregate?.current,
+                    isActiveDraft: row.id === aggregate?.activeDraft,
+                }));
         },
 
         async hero(revisionId) {
@@ -72,6 +195,58 @@ export const createLandingHistory = (
             // Drafts that were never live are not history.
             if (!revision || revision.publishedAt === null) return null;
             return (revision.content.sections.find((section) => section.key === 'hero') as HeroSection | undefined) ?? null;
+        },
+
+        async revision(revisionId) {
+            const read = await readRevision(revisionId);
+            if (!read) return null;
+
+            let metadata = read.revision;
+            if (!metadata) {
+                const [row] = await database.select({
+                    id: landingRevisions.id,
+                    number: landingRevisions.revisionNumber,
+                    status: landingRevisions.status,
+                    createdAt: landingRevisions.createdAt,
+                    publishedAt: landingRevisions.publishedAt,
+                    basedOnRevisionId: landingRevisions.basedOnRevisionId,
+                })
+                    .from(landingRevisions)
+                    .where(eq(landingRevisions.id, revisionId))
+                    .limit(1);
+                if (!row) return null;
+                metadata = {
+                    id: row.id,
+                    number: row.number,
+                    status: row.status,
+                    createdAt: iso(row.createdAt),
+                    publishedAt: row.publishedAt ? iso(row.publishedAt) : null,
+                    basedOnRevisionId: row.basedOnRevisionId,
+                };
+            }
+
+            const content = normalizeLandingContentMutation(read.content);
+            const hero = (content.sections.find((section) => section.key === 'hero') as HeroSection | undefined) ?? null;
+            return { revision: metadata, content, hero };
+        },
+
+        async restore(capability, revisionId, input) {
+            if (input.mode === 'publish') {
+                if (typeof transitions.restoreAndPublishLandingRevision !== 'function') {
+                    throw new Error('Restore and publish transition is not available.');
+                }
+                return transitions.restoreAndPublishLandingRevision(capability, revisionId);
+            }
+            if (typeof transitions.restoreLandingRevisionToDraft !== 'function') {
+                throw new Error('Restore to draft transition is not available.');
+            }
+            if (input.mode === 'section_draft') {
+                if (!input.sectionKey) {
+                    throw new Error('Section key is required for section_draft restore.');
+                }
+                return transitions.restoreLandingRevisionToDraft(capability, revisionId, input.sectionKey);
+            }
+            return transitions.restoreLandingRevisionToDraft(capability, revisionId);
         },
 
         async publishHero(capability, hero) {

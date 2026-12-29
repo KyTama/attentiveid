@@ -1,4 +1,8 @@
-import { validateLandingContentMutation, type LandingContentMutation } from '@attentiveid/shared'
+import {
+  normalizeLandingContentMutation,
+  validateLandingContentMutation,
+  type LandingContentMutation,
+} from '@attentiveid/shared'
 import { consumePreviewCapability } from './preview-bootstrap'
 
 export type LandingContentResult =
@@ -17,8 +21,13 @@ const readContent = async (response: Response): Promise<LandingContentResult> =>
   if (!response.ok) return { status: 'unavailable' }
   try {
     const envelope = await response.json() as { landing?: { content?: unknown } }
-    return validateLandingContentMutation(envelope.landing?.content)
-      ? { status: 'success', content: envelope.landing.content }
+    const rawContent = envelope.landing?.content
+    if (!rawContent || typeof rawContent !== 'object') {
+      return { status: 'unavailable' }
+    }
+    const normalized = normalizeLandingContentMutation(rawContent as { sections?: unknown })
+    return validateLandingContentMutation(normalized)
+      ? { status: 'success', content: normalized }
       : { status: 'unavailable' }
   } catch {
     return { status: 'unavailable' }

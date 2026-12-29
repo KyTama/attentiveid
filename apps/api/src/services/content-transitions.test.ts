@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import type { ArticleDraftMutation, LandingContentMutation } from '@attentiveid/shared';
+import {
+    getDefaultLandingSection,
+    type ArticleDraftMutation,
+    type LandingContentMutation
+} from '@attentiveid/shared';
 import {
     createContentTransitions,
     isPsychologistReservationEligible,
@@ -36,7 +40,8 @@ const landingContent: LandingContentMutation = {
         { key: 'clientStories', visible: true, headline: localized('Stories'), description: localized('Stories description'), items: repeater('stories') },
         { key: 'consultationReassurance', visible: true, headline: localized('Reassurance'), description: localized('Reassurance description'), sessionLabel: localized('Session label'), price: localized('Price'), priceUnit: localized('Price unit'), primaryCta: localized('Ask about pricing') },
         { key: 'frequentlyAskedQuestions', visible: true, headline: localized('FAQ'), description: localized('FAQ description'), items: repeater('faq') },
-        { key: 'closingInvitation', visible: true, headline: localized('Closing'), description: localized('Closing description'), primaryCta: localized('Contact'), contact: localized('WhatsApp') }
+        { key: 'closingInvitation', visible: true, headline: localized('Closing'), description: localized('Closing description'), primaryCta: localized('Contact'), contact: localized('WhatsApp') },
+        getDefaultLandingSection('ourLocations')
     ]
 };
 
@@ -353,5 +358,62 @@ describe('content transitions', () => {
         const snapshot = memory.snapshot();
         expect(snapshot.mediaAttachments.get('attachment-1')?.detachedAt).toBe(detachedAt);
         expect(snapshot.mediaLifecycle.get('media-1')).toEqual({ lifecycle: 'orphaned', orphanedAt: detachedAt });
+    });
+
+    test('restores full historical revision or single section into active draft without touching published pointer', async () => {
+        const memory = createMemoryDatabase();
+        const transitions = createContentTransitions(memory.database);
+        const admin = createAdminCapability('admin-1');
+
+        const v2Content = structuredClone(landingContent);
+        v2Content.sections[0].headline = localized('V2 Hero');
+        v2Content.sections[4].headline = localized('V2 Journey');
+        await transitions.saveAndPublishLandingContent(admin, v2Content, 'landing-revision-1');
+
+        const v3DraftContent = structuredClone(v2Content);
+        v3DraftContent.sections[0].headline = localized('Draft Hero');
+        v3DraftContent.sections[4].headline = localized('Draft Journey');
+        const currentDraft = await transitions.createLandingDraft(admin, v3DraftContent);
+
+        // Single-section restore of 'careJourney' from v1 into active draft
+        const sectionRestored = await transitions.restoreLandingRevisionToDraft(admin, 'landing-revision-1', 'careJourney');
+        expect(sectionRestored.content.sections[0].headline).toEqual(localized('Draft Hero'));
+        expect(sectionRestored.content.sections[4].headline).toEqual(localized('Journey'));
+        expect(sectionRestored.revision.basedOnRevisionId).toBe(currentDraft.id);
+        expect(memory.snapshot().landingAggregate.activeDraftRevisionId).toBe(sectionRestored.revision.id);
+        expect(memory.snapshot().landingRevisions.get(currentDraft.id)?.status).toBe('superseded');
+
+        // Full-revision restore of v1 into draft
+        const fullRestored = await transitions.restoreLandingRevisionToDraft(admin, 'landing-revision-1');
+        expect(fullRestored.content.sections[0].headline).toEqual(localized('Hero'));
+        expect(fullRestored.revision.basedOnRevisionId).toBe('landing-revision-1');
+        expect(memory.snapshot().landingAggregate.activeDraftRevisionId).toBe(fullRestored.revision.id);
+    });
+
+    test('restoreAndPublishLandingRevision supersedes active draft and publishes historical revision live', async () => {
+        const memory = createMemoryDatabase();
+        const transitions = createContentTransitions(memory.database);
+        const admin = createAdminCapability('admin-1');
+
+        const v2Content = structuredClone(landingContent);
+        v2Content.sections[0].headline = localized('V2 Hero');
+        const v2 = await transitions.saveAndPublishLandingContent(admin, v2Content, 'landing-revision-1');
+
+        const activeDraft = await transitions.createLandingDraft(admin, {
+            ...structuredClone(v2Content),
+            sections: v2Content.sections.map((s) => (s.key === 'hero' ? { ...s, headline: localized('Unpublished Draft') } : s)) as LandingContentMutation['sections']
+        });
+        expect(memory.snapshot().landingAggregate.activeDraftRevisionId).toBe(activeDraft.id);
+
+        const published = await transitions.restoreAndPublishLandingRevision(admin, 'landing-revision-1');
+        const snapshot = memory.snapshot();
+        expect(published.status).toBe('published');
+        expect(published.content.sections[0].headline).toEqual(localized('Hero'));
+        expect(snapshot.landingAggregate.activeDraftRevisionId).toBeNull();
+        expect(snapshot.landingAggregate.publishedRevisionId).toBe(published.id);
+        expect(snapshot.landingRevisions.get(activeDraft.id)?.status).toBe('superseded');
+        expect(snapshot.landingRevisions.get(v2.id)?.status).toBe('superseded');
+
+        await expect(transitions.restoreAndPublishLandingRevision(admin, 'missing-revision')).rejects.toThrow('Landing revision not found.');
     });
 });

@@ -2,10 +2,13 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { LandingContentMutation } from '@attentiveid/shared'
+import { createDefaultLandingContent, type LandingContentMutation } from '@attentiveid/shared'
 import i18n from '../src/i18n'
 import { Homepage } from '../src/components/landing/Homepage'
-import { LandingContentContext } from '../src/features/content/landing-content-context'
+import { SiteFooter } from '../src/components/landing/SiteFooter'
+import { LandingContentContext, sanitizeCmsHref } from '../src/features/content/landing-content-context'
+import { LandingContentProvider } from '../src/features/content/LandingContentProvider'
+import { resetPublishedLocationsCacheForTests } from '../src/features/content/use-published-locations'
 import { psychologists } from '../src/data/psychologists'
 
 function renderHomepage() {
@@ -18,6 +21,7 @@ function renderHomepage() {
 
 describe('homepage', () => {
   beforeEach(async () => {
+    resetPublishedLocationsCacheForTests()
     await i18n.changeLanguage('en')
   })
 
@@ -554,5 +558,278 @@ describe('homepage', () => {
     expect(customImg).toHaveAttribute('width', '1448')
     expect(customImg).toHaveAttribute('height', '1086')
     expect(screen.queryByText('Your scores vs. the norm')).not.toBeInTheDocument()
+  })
+
+  it('reorders sections via sectionOrder and hides #locations when ourLocations.visible is false', () => {
+    const content = createDefaultLandingContent()
+    content.sectionOrder = [
+      'hero',
+      'frequentlyAskedQuestions',
+      'supportExplorer',
+      'carePromise',
+      'featuredPsychologists',
+      'careJourney',
+      'clientStories',
+      'consultationReassurance',
+      'ourLocations',
+      'closingInvitation',
+    ]
+
+    const { rerender } = render(
+      <MemoryRouter>
+        <LandingContentProvider content={content}>
+          <Homepage />
+        </LandingContentProvider>
+      </MemoryRouter>,
+    )
+
+    const faqEl = document.querySelector('[data-preview-section="frequentlyAskedQuestions"]')!
+    const promiseEl = document.querySelector('[data-preview-section="carePromise"]')!
+    expect(faqEl).toBeInTheDocument()
+    expect(promiseEl).toBeInTheDocument()
+    expect(faqEl.compareDocumentPosition(promiseEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(document.getElementById('locations')).toBeInTheDocument()
+
+    const hiddenLocationsContent = structuredClone(content)
+    hiddenLocationsContent.sections[9].visible = false
+
+    rerender(
+      <MemoryRouter>
+        <LandingContentProvider content={hiddenLocationsContent}>
+          <Homepage />
+        </LandingContentProvider>
+      </MemoryRouter>,
+    )
+
+    expect(document.getElementById('locations')).not.toBeInTheDocument()
+    expect(document.querySelector('[data-preview-section="ourLocations"]')).not.toBeInTheDocument()
+  })
+
+  it('syncs OurLocations branch edits (name, status, highlights, mapsUrl) to both #locations and SiteFooter', () => {
+    resetPublishedLocationsCacheForTests()
+    const content = createDefaultLandingContent()
+    const ourLocations = content.sections[9]
+    ourLocations.branches[0] = {
+      ...ourLocations.branches[0],
+      name: { id: 'Attentive Kemang Flagship', en: 'Attentive Kemang Flagship' },
+      status: 'active',
+      mapsUrl: 'https://maps.app.goo.gl/updated-kemang',
+      highlights: [{ id: 'Parkir Valet Gratis', en: 'Complimentary Valet Parking' }],
+    }
+    ourLocations.branches[1] = {
+      ...ourLocations.branches[1],
+      name: { id: 'Attentive Bandung Hub', en: 'Attentive Bandung Hub' },
+      status: 'opening_soon',
+      ctaLabel: undefined,
+      mapsUrl: 'https://maps.app.goo.gl/bandung-soon',
+      highlights: [{ id: 'Sesi Akhir Pekan', en: 'Weekend Slots Ready' }],
+    }
+
+    render(
+      <MemoryRouter>
+        <LandingContentProvider content={content}>
+          <Homepage />
+        </LandingContentProvider>
+      </MemoryRouter>,
+    )
+
+    const locationsSection = document.getElementById('locations') as HTMLElement
+    expect(within(locationsSection).getByRole('heading', { name: 'Attentive Kemang Flagship' })).toBeInTheDocument()
+    expect(within(locationsSection).getByText('Complimentary Valet Parking')).toBeInTheDocument()
+    expect(within(locationsSection).getByRole('heading', { name: 'Attentive Bandung Hub' })).toBeInTheDocument()
+    expect(within(locationsSection).getByText('Weekend Slots Ready')).toBeInTheDocument()
+    expect(within(locationsSection).getByRole('link', { name: /start with online session|konsultasi online sekarang/i })).toBeInTheDocument()
+    expect(
+      within(locationsSection)
+        .getAllByRole('link')
+        .some((link) => link.getAttribute('href') === 'https://maps.app.goo.gl/updated-kemang'),
+    ).toBe(true)
+
+    const footer = screen.getByRole('contentinfo')
+    const kemangFooterLink = within(footer).getByRole('link', { name: /kemang flagship/i })
+    expect(kemangFooterLink).toHaveAttribute('href', 'https://maps.app.goo.gl/updated-kemang')
+    expect(kemangFooterLink).toHaveAttribute('target', '_blank')
+
+    const bandungFooterLink = within(footer).getByRole('link', { name: /bandung hub/i })
+    expect(bandungFooterLink).toHaveAttribute('href', '/#locations')
+    expect(within(bandungFooterLink).getByText('Opening Soon')).toBeInTheDocument()
+  })
+
+  it('renders newly exposed optional CMS sub-fields across all sections', () => {
+    const localized = (id: string, en: string) => ({ id, en })
+    const content = createDefaultLandingContent()
+    content.sections[0].eyebrow = localized('Eyebrow Hero ID', 'Custom Hero Eyebrow')
+    content.sections[1].eyebrow = localized('Eyebrow Support ID', 'Custom Support Eyebrow')
+    content.sections[1].actionLabel = localized('Lihat Detail', 'Explore Care Area')
+    content.sections[2].eyebrow = localized('Eyebrow Promise ID', 'Custom Promise Eyebrow')
+    content.sections[3].eyebrow = localized('Eyebrow Tim ID', 'Custom Team Eyebrow')
+    content.sections[3].viewAllLabel = localized('Semua Psikolog Kami', 'Browse All Psychologists')
+    content.sections[4].eyebrow = localized('Eyebrow Journey ID', 'Custom Journey Eyebrow')
+    content.sections[4].stepLabel = localized('Fase', 'Phase')
+    content.sections[4].items[0] = {
+      ...content.sections[4].items[0],
+      points: [localized('Poin Kustom ID', 'Custom Journey Point One')],
+    }
+    content.sections[5].eyebrow = localized('Eyebrow Cerita ID', 'Custom Stories Eyebrow')
+    content.sections[5].reviewPrompt = localized('Prompt Ulasan ID', 'Custom Review Prompt Copy')
+    content.sections[5].googleRatingLabel = localized('5.0 di Google ID', '4.98 Verified Rating')
+    content.sections[5].googleActionLabel = localized('Baca Ulasan Google ID', 'See Verified Reviews')
+    content.sections[6].eyebrow = localized('Eyebrow Biaya ID', 'Custom Pricing Eyebrow')
+    content.sections[6].included = [localized('Ringkasan Sesi ID', 'Written Session Summary')]
+    content.sections[6].onlineTitle = localized('Daring Privat ID', 'Encrypted Video Suite')
+    content.sections[6].onlineDescription = localized('Deskripsi Daring ID', 'Join privately from home')
+    content.sections[6].offlineTitle = localized('Tatap Muka ID', 'Soundproof Clinic Suite')
+    content.sections[6].offlineDescription = localized('Deskripsi Tatap Muka ID', 'Visit our calm rooms')
+    content.sections[6].imageCaption = localized('Keterangan Foto ID', 'Custom Room Caption')
+    content.sections[7].eyebrow = localized('Eyebrow FAQ ID', 'Custom FAQ Eyebrow')
+    content.sections[8].eyebrow = localized('Eyebrow Penutup ID', 'Custom Closing Eyebrow')
+    content.sections[8].bookingCta = localized('Reservasi Cepat', 'Instant Intake Booking')
+
+    render(
+      <MemoryRouter>
+        <LandingContentProvider content={content}>
+          <Homepage />
+        </LandingContentProvider>
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('Custom Hero Eyebrow')).toBeInTheDocument()
+    expect(screen.getByText('Custom Support Eyebrow')).toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: /explore care area/i })).toHaveLength(6)
+    expect(screen.getByText('Custom Promise Eyebrow')).toBeInTheDocument()
+    expect(screen.getByText('Custom Team Eyebrow')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /browse all psychologists/i })).toBeInTheDocument()
+    expect(screen.getByText('Custom Journey Eyebrow')).toBeInTheDocument()
+    expect(screen.getAllByText('Phase')).toHaveLength(3)
+    expect(screen.getByText('Custom Journey Point One')).toBeInTheDocument()
+    expect(screen.getByText('Custom Stories Eyebrow')).toBeInTheDocument()
+    expect(screen.getByText('Custom Review Prompt Copy')).toBeInTheDocument()
+    expect(screen.getByText('4.98 Verified Rating')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /see verified reviews/i })).toBeInTheDocument()
+    expect(screen.getByText('Custom Pricing Eyebrow')).toBeInTheDocument()
+    expect(screen.getByText('Written Session Summary')).toBeInTheDocument()
+    expect(screen.getByText('Encrypted Video Suite')).toBeInTheDocument()
+    expect(screen.getByText('Join privately from home')).toBeInTheDocument()
+    expect(screen.getByText('Soundproof Clinic Suite')).toBeInTheDocument()
+    expect(screen.getByText('Visit our calm rooms')).toBeInTheDocument()
+    expect(screen.getByText('Custom Room Caption')).toBeInTheDocument()
+    expect(screen.getByText('Custom FAQ Eyebrow')).toBeInTheDocument()
+    expect(screen.getByText('Custom Closing Eyebrow')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Instant Intake Booking' })).toBeInTheDocument()
+  })
+
+  it('neutralizes unsafe javascript:, data:, and protocol-relative URLs via sanitizeCmsHref', () => {
+    expect(sanitizeCmsHref('javascript:alert(1)', '/safe')).toBe('/safe')
+    expect(sanitizeCmsHref('JAVASCRIPT:alert(1)', '/safe')).toBe('/safe')
+    expect(sanitizeCmsHref('data:text/html,<script>alert(1)</script>', '/safe')).toBe('/safe')
+    expect(sanitizeCmsHref('//evil.example.com/phish', '/safe')).toBe('/safe')
+    expect(sanitizeCmsHref('/psychologists', '/safe')).toBe('/psychologists')
+    expect(sanitizeCmsHref('#locations', '/safe')).toBe('#locations')
+    expect(sanitizeCmsHref('https://booking.attentiveid.com/', '/safe')).toBe('https://booking.attentiveid.com/')
+    expect(sanitizeCmsHref('mailto:contact@attentiveid.com', '/safe')).toBe('mailto:contact@attentiveid.com')
+
+    const content = createDefaultLandingContent()
+    content.sections[0].primaryCtaUrl = 'javascript:alert(1)'
+    content.sections[3].viewAllUrl = 'javascript:alert(2)'
+    content.sections[5].googleActionUrl = 'data:text/html,evil'
+    content.sections[6].primaryCtaUrl = '//evil.example.com'
+    content.sections[8].bookingCtaUrl = 'javascript:void(0)'
+    content.sections[9].branches[0].mapsUrl = 'javascript:alert(3)'
+    content.sections[9].branches[0].ctaUrl = 'vbscript:msgbox(1)'
+
+    render(
+      <MemoryRouter>
+        <LandingContentProvider content={content}>
+          <Homepage />
+        </LandingContentProvider>
+      </MemoryRouter>,
+    )
+
+    const allLinks = screen.getAllByRole('link')
+    for (const link of allLinks) {
+      const href = link.getAttribute('href') ?? ''
+      expect(href).not.toMatch(/^(javascript|data|vbscript|file):/i)
+      expect(href.startsWith('//')).toBe(false)
+    }
+
+    expect(screen.getByRole('link', { name: /meet all psychologists/i })).toHaveAttribute('href', '/psychologists')
+  })
+
+  it('supports localeOverride and bidirectional Hero slide sync via LandingContentProvider', async () => {
+    const user = userEvent.setup()
+    const content = createDefaultLandingContent()
+    const onSlideChange = vi.fn()
+
+    render(
+      <MemoryRouter>
+        <LandingContentProvider
+          activeHeroSlideIndex={2}
+          content={content}
+          localeOverride="id"
+          onActiveHeroSlideChange={onSlideChange}
+        >
+          <Homepage />
+        </LandingContentProvider>
+      </MemoryRouter>,
+    )
+
+    const big10Tab = screen.getByRole('tab', { name: /big 10 \+ sesi gratis/i })
+    expect(big10Tab).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('heading', { name: /kenali kepribadianmu/i })).toBeInTheDocument()
+
+    const practiceTab = screen.getByRole('tab', { name: /praktik kami/i })
+    expect(practiceTab).toHaveAttribute('data-preview-interactive', 'true')
+    await user.click(practiceTab)
+
+    expect(onSlideChange).toHaveBeenCalledWith(0, 'hero-slide-1')
+  })
+
+  it('populates SiteFooter branches from /api/content/landing on secondary routes and falls back silently on network failure', async () => {
+    const content = createDefaultLandingContent()
+    content.sections[9].branches = [
+      {
+        ...content.sections[9].branches[0],
+        id: 'surabaya',
+        position: 0,
+        name: { id: 'Attentive Surabaya', en: 'Attentive Surabaya' },
+        mapsUrl: 'https://maps.app.goo.gl/surabaya',
+      },
+    ]
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ landing: { content } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      )
+
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/psychologists']}>
+        <SiteFooter />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByRole('link', { name: /surabaya/i })).toHaveAttribute(
+      'href',
+      'https://maps.app.goo.gl/surabaya',
+    )
+    expect(fetchSpy).toHaveBeenCalledWith('/api/content/landing', expect.objectContaining({ method: 'GET' }))
+
+    unmount()
+    fetchSpy.mockRestore()
+    resetPublishedLocationsCacheForTests()
+
+    const failingFetch = vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('offline'))
+    render(
+      <MemoryRouter initialEntries={['/articles']}>
+        <SiteFooter />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByRole('link', { name: /jakarta/i })).toBeInTheDocument()
+    await waitFor(() => expect(failingFetch).toHaveBeenCalledTimes(1))
+    failingFetch.mockRestore()
   })
 })

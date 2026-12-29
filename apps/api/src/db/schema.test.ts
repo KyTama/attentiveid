@@ -83,6 +83,8 @@ describe('content domain schema', () => {
     expect(articleRevisionStatusEnum.enumValues).toEqual([...ARTICLE_REVISION_STATES])
     expect(mediaLifecycleStatusEnum.enumValues).toEqual([...MEDIA_LIFECYCLE_STATES])
     expect(landingSectionKeyEnum.enumValues).toEqual([...LANDING_SECTION_ORDER])
+    expect(landingSectionKeyEnum.enumValues).toHaveLength(10)
+    expect(landingSectionKeyEnum.enumValues).toContain('ourLocations')
     expect(landingRevisionStatusEnum.enumValues).toEqual(['draft', 'published', 'superseded'])
     expect(userRoleEnum.enumValues).toEqual([...USER_ROLES])
     expect(userStatusEnum.enumValues).toEqual([...USER_STATUSES])
@@ -136,12 +138,19 @@ describe('content domain schema', () => {
       'based_on_revision_id',
       'revision_number',
       'status',
+      'section_order',
       'published_at',
     ]))
     expectTimestamptz(landingRevisions, ['created_at', 'published_at'])
   })
 
   it('locks fixed landing sections, paired translations, shared item identity, and ordering', () => {
+    expect(columnNamesFor(landingSections)).toEqual(expect.arrayContaining([
+      'key',
+      'position',
+      'visible',
+      'extra',
+    ]))
     expect(checkNamesFor(landingSections)).toEqual(expect.arrayContaining([
       'landing_sections_position_range',
       'landing_sections_key_position_match',

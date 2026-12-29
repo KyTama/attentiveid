@@ -1,40 +1,53 @@
-import { useEffect, useState } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { Eye, EyeOff, Loader2, RotateCcw } from 'lucide-react'
 import {
-  MessageSquareQuote,
-  Plus,
-  Trash2,
-  Edit3,
-  ArrowUp,
-  ArrowDown,
-  Star,
-  CheckCircle2,
-  AlertCircle,
-  Eye,
-  Send,
-  Loader2,
-  Quote,
-} from 'lucide-react'
-import { useAuth } from '../../features/auth/auth-context'
-import { ReviewInbox } from './ReviewInbox'
-import { useTx } from '@/features/i18n/use-tx'
-import {
+  createDefaultLandingContent,
   generateSafeCmsId,
-  getLandingContentMutationErrors,
+  getDefaultLandingSection,
+  getLandingContentValidationIssues,
   LANDING_REPEATER_BOUNDS,
+  normalizeLandingContentMutation,
   TESTIMONIALS_HOMEPAGE_DEFAULT,
   TESTIMONIALS_HOMEPAGE_MAX,
   testimonialKey,
-  normalizeLandingContentMutation,
+  type ClientStoriesSection,
+  type CmsValidationIssue,
+  type ImportedReview,
   type LandingContentMutation,
 } from '@attentiveid/shared'
-
-interface TestimonialData {
-  id: string
-  position: number
-  title: { id: string; en: string }
-  description: { id: string; en: string }
-}
+import {
+  BilingualField,
+  CmsConfirmDialog,
+  CmsEditorShell,
+  LivePreviewFrame,
+  RepeaterList,
+  buildValidationIssueLookup,
+  scrollToFirstValidationIssue,
+  useCmsHistory,
+  useUnsavedChangesGuard,
+  type CmsEditorStatusBanner,
+  type CmsLocaleMode,
+  type PreviewLocale,
+  type PreviewViewport,
+} from '@/components/cms'
+import { ClientStories } from '@/components/landing/ClientStories'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { useAuth } from '@/features/auth/auth-context'
+import { LandingContentProvider } from '@/features/content/LandingContentProvider'
+import { useTx } from '@/features/i18n/use-tx'
+import { cn } from '@/lib/utils'
+import { ReviewInbox } from './ReviewInbox'
+import { CmsUrlField, asFieldError } from './landing-cms/SectionToolbar'
+import {
+  countVisibleClientStories,
+  removeClientStoryItem,
+  toggleClientStoryVisibility,
+  updateClientStoryItemPreservingHidden,
+  type ClientStoryItem,
+} from './landing-cms/client-stories-helpers'
 
 const DEMOGRAPHIC_PRESETS = [
   { id: 'Klien - Konseling Online, 28 th', en: 'Client - Online Counseling, 28 y.o.' },
@@ -42,773 +55,752 @@ const DEMOGRAPHIC_PRESETS = [
   { id: 'Klien - Tatap Muka BSD, 31 th', en: 'Client - In-Person BSD, 31 y.o.' },
   { id: 'Klien - Tatap Muka Malang, 26 th', en: 'Client - In-Person Malang, 26 y.o.' },
   { id: 'Klien - Terapi Pasangan, 33 th', en: 'Client - Couples Therapy, 33 y.o.' },
-]
+] as const
+
+function extractApiErrorMessage(data: unknown, fallback: string): string {
+  const record = (data && typeof data === 'object' ? data : {}) as { errors?: unknown; message?: unknown }
+  if (Array.isArray(record.errors) && typeof record.errors[0] === 'string') return record.errors[0]
+  if (typeof record.message === 'string' && record.message.trim().length > 0) return record.message
+  return fallback
+}
 
 export function TestimonialsCmsPage() {
   const { getAuthHeaders } = useAuth()
   const { tx, isEn } = useTx()
 
-  const [landingContent, setLandingContent] = useState<LandingContentMutation | null>(null)
-  const [testimonials, setTestimonials] = useState<TestimonialData[]>([])
-  const [display, setDisplay] = useState<{ homepageCount: number; hiddenKeys: string[] }>({ homepageCount: TESTIMONIALS_HOMEPAGE_DEFAULT, hiddenKeys: [] })
-  const [headline, setHeadline] = useState({ id: 'Apa kata mereka yang telah berproses', en: 'Client Stories & Experiences' })
-  const [description, setDescription] = useState({
-    id: 'Setiap proses konseling adalah perjalanan personal yang dibangun atas rasa aman, kepercayaan, dan pendekatan profesional tanpa penghakiman.',
-    en: 'Every counseling journey is built on emotional safety, deep trust, and professional evidence-based guidance without judgment.',
-  })
+  const [initialContent] = useState<LandingContentMutation>(() => createDefaultLandingContent())
+  const history = useCmsHistory<LandingContentMutation>(initialContent)
+  const unsavedGuard = useUnsavedChangesGuard({ isDirty: history.isDirty })
+
+  const [localeMode, setLocaleMode] = useState<CmsLocaleMode>('dual')
+  const [previewViewport, setPreviewViewport] = useState<PreviewViewport>('desktop')
+  const [previewLocale, setPreviewLocale] = useState<PreviewLocale>('id')
 
   const [isLoading, setIsLoading] = useState(true)
-  const [isSaving, setIsSaving] = useState(false)
-  const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
-
-  // Modal State for Add / Edit
-  const [isModalOpen, setIsModalOpen] = useState(false)
-  const [editingIndex, setEditingIndex] = useState<number | null>(null)
-  const [modalForm, setModalForm] = useState<{
-    nameId: string
-    nameEn: string
-    quoteId: string
-    quoteEn: string
-  }>({
-    nameId: '',
-    nameEn: '',
-    quoteId: '',
-    quoteEn: '',
-  })
-
-  // Load active landing content
-  useEffect(() => {
-    const fetchLanding = async () => {
-      try {
-        setIsLoading(true)
-        const baseUrl = import.meta.env.VITE_API_URL || (typeof window !== 'undefined' ? window.location.origin : '')
-        const headers = getAuthHeaders()
-        const res = await fetch(`${baseUrl}/api/admin/landing`, { headers })
-        if (res.ok) {
-          const json = await res.json()
-          if (json.status === 'success' && json.content) {
-            setLandingContent(json.content)
-            const storiesSection = json.content.sections?.find((s: any) => s.key === 'clientStories')
-            if (storiesSection) {
-              if (storiesSection.display) setDisplay(storiesSection.display)
-              if (storiesSection.headline) setHeadline(storiesSection.headline)
-              if (storiesSection.description) setDescription(storiesSection.description)
-              if (Array.isArray(storiesSection.items)) {
-                setTestimonials(
-                  storiesSection.items.map((item: any, idx: number) => ({
-                    id: item.id || `story-${idx}`,
-                    position: item.position ?? idx,
-                    title: item.title || { id: '', en: '' },
-                    description: item.description || { id: '', en: '' },
-                  }))
-                )
-              }
-            }
-          }
-        }
-      } catch (err) {
-        console.error('Failed to load testimonials', err)
-        setMessage({ type: 'error', text: 'LOAD_FAILED' })
-      } finally {
-        setIsLoading(false)
-      }
-    }
-
-    fetchLanding()
-  }, [getAuthHeaders])
+  const [isMutating, setIsMutating] = useState(false)
+  const [hasActiveDraft, setHasActiveDraft] = useState(false)
+  const [validationIssues, setValidationIssues] = useState<CmsValidationIssue[]>([])
+  const [statusBanner, setStatusBanner] = useState<CmsEditorStatusBanner | null>(null)
+  const [publishConfirmOpen, setPublishConfirmOpen] = useState(false)
 
   // Imported reviews put into the list. They leave the inbox only once the list is saved, so none is lost by leaving early.
   const [takenReviews, setTakenReviews] = useState<string[]>([])
-  const markReviewsShown = () => {
-    for (const id of takenReviews) {
-      void fetch(`/api/admin/reviews/${id}`, {
-        method: 'PUT',
-        headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'shown' }),
-      }).catch(() => undefined)
-    }
-  }
 
-  // Open modal for new item
-  const handleAddNew = () => {
-    if (testimonials.length >= LANDING_REPEATER_BOUNDS.clientStories.max) {
-      setMessage({
-        type: 'error',
-        text: tx(`Maksimal ${LANDING_REPEATER_BOUNDS.clientStories.max} testimoni diperbolehkan sebagai batas aman.`, `At most ${LANDING_REPEATER_BOUNDS.clientStories.max} testimonials are allowed.`),
-      })
-      return
-    }
-    setEditingIndex(null)
-    setModalForm({
-      nameId: 'Klien - Konseling Online, 28 th',
-      nameEn: 'Client - Online Counseling, 28 y.o.',
-      quoteId: '',
-      quoteEn: '',
-    })
-    setIsModalOpen(true)
-  }
+  const editorRootRef = useRef<HTMLDivElement>(null)
+  const baseUrl = import.meta.env.VITE_API_URL || (typeof window !== 'undefined' ? window.location.origin : '')
 
-  // Open modal for edit item
-  const handleEdit = (index: number) => {
-    setEditingIndex(index)
-    const item = testimonials[index]
-    setModalForm({
-      nameId: item.title.id,
-      nameEn: item.title.en,
-      quoteId: item.description.id,
-      quoteEn: item.description.en || item.description.id,
-    })
-    setIsModalOpen(true)
-  }
+  const notify = useCallback((tone: 'success' | 'error' | 'info', message: string) => {
+    setStatusBanner({ tone, message, onDismiss: () => setStatusBanner(null) })
+  }, [])
 
-  // Save item from modal
-  const handleSaveModal = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!modalForm.nameId.trim() || !modalForm.quoteId.trim()) {
-      setMessage({ type: 'error', text: tx('Nama / Inisial Klien dan Isi Ulasan wajib diisi.', 'Client name or initials and the testimonial text are required.') })
-      return
-    }
+  useEffect(() => {
+    let active = true
+    setIsLoading(true)
 
-    const updated = [...testimonials]
-    const itemData: TestimonialData = {
-      id: editingIndex !== null ? testimonials[editingIndex].id : generateSafeCmsId('story'),
-      position: editingIndex !== null ? testimonials[editingIndex].position : testimonials.length,
-      title: {
-        id: modalForm.nameId.trim(),
-        en: modalForm.nameEn.trim() || modalForm.nameId.trim(),
-      },
-      description: {
-        id: modalForm.quoteId.trim(),
-        en: modalForm.quoteEn.trim() || modalForm.quoteId.trim(),
-      },
-    }
-
-    if (editingIndex !== null) {
-      // A hidden testimonial stays hidden when its words are edited (the marker is made from the words).
-      const before = testimonialKey(testimonials[editingIndex])
-      if (display.hiddenKeys.includes(before)) {
-        setDisplay((current) => ({ ...current, hiddenKeys: current.hiddenKeys.map((key) => (key === before ? testimonialKey(itemData) : key)) }))
-      }
-      updated[editingIndex] = itemData
-    } else {
-      updated.push(itemData)
-    }
-
-    // Reassign sequential positions
-    const reordered = updated.map((item, idx) => ({ ...item, position: idx }))
-    setTestimonials(reordered)
-    setHasUnsavedChanges(true)
-    setIsModalOpen(false)
-    setMessage({
-      type: 'success',
-      text: editingIndex !== null ? tx('Testimoni berhasil diperbarui.', 'Testimonial updated.') : tx('Testimoni baru berhasil ditambahkan.', 'Testimonial added.'),
-    })
-  }
-
-  // Delete item
-  const handleDelete = (index: number) => {
-    if (testimonials.length <= 3) {
-      setMessage({ type: 'error', text: tx('Minimal harus ada 3 testimoni aktif untuk carousel homepage.', 'The homepage carousel needs at least 3 testimonials.') })
-      return
-    }
-    const filtered = testimonials.filter((_, idx) => idx !== index)
-    const reordered = filtered.map((item, idx) => ({ ...item, position: idx }))
-    setTestimonials(reordered)
-    setHasUnsavedChanges(true)
-    setMessage({ type: 'success', text: tx('Testimoni berhasil dihapus.', 'Testimonial removed.') })
-  }
-
-  // Move up
-  const handleMoveUp = (index: number) => {
-    if (index === 0) return
-    const updated = [...testimonials]
-    const temp = updated[index - 1]
-    updated[index - 1] = updated[index]
-    updated[index] = temp
-    const reordered = updated.map((item, idx) => ({ ...item, position: idx }))
-    setTestimonials(reordered)
-    setHasUnsavedChanges(true)
-  }
-
-  // Move down
-  const handleMoveDown = (index: number) => {
-    if (index === testimonials.length - 1) return
-    const updated = [...testimonials]
-    const temp = updated[index + 1]
-    updated[index + 1] = updated[index]
-    updated[index] = temp
-    const reordered = updated.map((item, idx) => ({ ...item, position: idx }))
-    setTestimonials(reordered)
-    setHasUnsavedChanges(true)
-  }
-
-  const buildUpdatedLandingContent = (): LandingContentMutation | null => {
-    if (!landingContent) return null
-    const updatedSections = landingContent.sections.map((section: any) => {
-      if (section.key === 'clientStories') {
-        return {
-          ...section,
-          headline,
-          description,
-          display,
-          items: testimonials.map((item, idx) => ({
-            id: item.id,
-            position: idx,
-            title: item.title,
-            description: item.description,
-          })),
+    fetch(`${baseUrl}/api/admin/landing`, { headers: getAuthHeaders() })
+      .then(async (res) => (res.ok ? res.json() : null))
+      .then((data: { status?: string; content?: LandingContentMutation | null; revision?: { status?: string } | null; hasActiveDraft?: boolean } | null) => {
+        if (!active) return
+        if (data?.status === 'success' && data.content) {
+          history.resetBaseline(normalizeLandingContentMutation(data.content))
+          setHasActiveDraft(Boolean(data.hasActiveDraft || data.revision?.status === 'draft'))
+        } else {
+          notify('error', tx('Gagal memuat data testimoni dari server.', 'Could not load the testimonials from the server.'))
         }
+      })
+      .catch(() => {
+        if (active) {
+          notify('error', tx('Gagal memuat data testimoni dari server.', 'Could not load the testimonials from the server.'))
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [baseUrl, getAuthHeaders])
+
+  const draft = history.value
+  const deferredDraft = useDeferredValue(draft)
+  const issueLookup = useMemo(() => buildValidationIssueLookup(validationIssues), [validationIssues])
+
+  const clientStoriesSection = useMemo(
+    () =>
+      draft.sections.find((section): section is ClientStoriesSection => section.key === 'clientStories') ??
+      (getDefaultLandingSection('clientStories') as ClientStoriesSection),
+    [draft.sections],
+  )
+
+  const baselineSection = useMemo(
+    () => history.serverSnapshot.sections.find((section): section is ClientStoriesSection => section.key === 'clientStories'),
+    [history.serverSnapshot.sections],
+  )
+
+  const isClientStoriesDirty = useMemo(
+    () => JSON.stringify(clientStoriesSection) !== JSON.stringify(baselineSection),
+    [clientStoriesSection, baselineSection],
+  )
+
+  const hiddenKeysSet = useMemo(
+    () => new Set(clientStoriesSection.display?.hiddenKeys ?? []),
+    [clientStoriesSection.display?.hiddenKeys],
+  )
+  const homepageCount = clientStoriesSection.display?.homepageCount ?? TESTIMONIALS_HOMEPAGE_DEFAULT
+  const visibleItemsCount = useMemo(
+    () => countVisibleClientStories(clientStoriesSection),
+    [clientStoriesSection],
+  )
+  const activeHomepageDisplayCount = Math.min(visibleItemsCount, homepageCount)
+
+  const updateClientStories = useCallback(
+    (mode: 'field' | 'commit', updater: (prev: ClientStoriesSection) => ClientStoriesSection, coalesceKey?: string) => {
+      const apply = (prev: LandingContentMutation): LandingContentMutation => ({
+        ...prev,
+        sections: prev.sections.map((section) =>
+          section.key === 'clientStories' ? updater(section as ClientStoriesSection) : section,
+        ) as LandingContentMutation['sections'],
+      })
+      if (mode === 'field') history.setField(apply, coalesceKey)
+      else history.commit(apply)
+    },
+    [history],
+  )
+
+  const jumpToIssue = useCallback((issue: CmsValidationIssue) => {
+    scrollToFirstValidationIssue(issue, {
+      onEnsureLocaleVisible: (loc) => setLocaleMode((prev) => (prev === 'dual' || prev === loc ? prev : 'dual')),
+      rootElement: editorRootRef.current,
+    })
+  }, [])
+
+  const prepareAndValidate = useCallback((): LandingContentMutation | null => {
+    const normalized = normalizeLandingContentMutation(structuredClone(history.value))
+    const stories = normalized.sections.find((section): section is ClientStoriesSection => section.key === 'clientStories')
+    const issues = getLandingContentValidationIssues(normalized)
+
+    if (!stories || stories.items.length < LANDING_REPEATER_BOUNDS.clientStories.min) {
+      issues.unshift({
+        path: 'sections.clientStories.items',
+        sectionKey: 'clientStories',
+        fieldPath: 'items',
+        message: tx(
+          `Minimal dibutuhkan ${LANDING_REPEATER_BOUNDS.clientStories.min} testimoni aktif.`,
+          `At least ${LANDING_REPEATER_BOUNDS.clientStories.min} testimonials are needed.`,
+        ),
+      })
+    }
+
+    if (issues.length > 0) {
+      setValidationIssues(issues)
+      jumpToIssue(issues[0]!)
+      notify('error', tx(`Validasi gagal: ${issues[0]!.message}`, `Validation failed: ${issues[0]!.message}`))
+      return null
+    }
+
+    setValidationIssues([])
+    return normalized
+  }, [history.value, jumpToIssue, notify, tx])
+
+  const markReviewsShown = useCallback(async () => {
+    if (takenReviews.length === 0) return
+    const pendingIds = [...takenReviews]
+    const apiBase = import.meta.env.VITE_API_URL || ''
+    await Promise.all(
+      pendingIds.map((id) =>
+        fetch(`${apiBase}/api/admin/reviews/${id}`, {
+          method: 'PUT',
+          headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: 'shown' }),
+        }).catch(() => undefined),
+      ),
+    )
+    setTakenReviews((current) => current.filter((id) => !pendingIds.includes(id)))
+  }, [getAuthHeaders, takenReviews])
+
+  const runLandingMutation = async <T extends { status?: string; issues?: CmsValidationIssue[] }>(
+    path: string,
+    method: 'PUT' | 'POST',
+    body: LandingContentMutation,
+    fallbackError: string,
+  ): Promise<T | null> => {
+    setStatusBanner(null)
+    setIsMutating(true)
+    try {
+      const res = await fetch(`${baseUrl}/api/admin/landing${path}`, {
+        method,
+        headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      const data = (await res.json().catch(() => ({}))) as T
+      if (res.ok && (data.status === undefined || data.status === 'success')) {
+        return data
       }
-      return section
-    })
-    return normalizeLandingContentMutation({
-      ...landingContent,
-      sections: updatedSections as LandingContentMutation['sections'],
-    })
+      if (Array.isArray(data.issues) && data.issues.length > 0) {
+        setValidationIssues(data.issues)
+        jumpToIssue(data.issues[0]!)
+      }
+      notify('error', extractApiErrorMessage(data, `${fallbackError} (${res.status}).`))
+      return null
+    } catch {
+      notify('error', tx('Terjadi kesalahan jaringan saat menghubungi server.', 'Network error while contacting server.'))
+      return null
+    } finally {
+      setIsMutating(false)
+    }
   }
 
   const handleSaveDraft = async () => {
-    const payload = buildUpdatedLandingContent()
-    if (!payload) {
-      setMessage({ type: 'error', text: tx('Data landing content belum siap.', 'The landing content is not ready yet.') })
-      return
-    }
-    if (testimonials.length < LANDING_REPEATER_BOUNDS.clientStories.min) {
-      setMessage({ type: 'error', text: tx(`Minimal dibutuhkan ${LANDING_REPEATER_BOUNDS.clientStories.min} testimoni aktif.`, `At least ${LANDING_REPEATER_BOUNDS.clientStories.min} testimonials are needed.`) })
-      return
-    }
-    const validationErrors = getLandingContentMutationErrors(payload)
-    if (validationErrors.length > 0) {
-      setMessage({ type: 'error', text: tx(`Validasi gagal: ${validationErrors[0]}`, `Check failed: ${validationErrors[0]}`) })
-      return
-    }
+    if (isMutating || isLoading) return
+    const payload = prepareAndValidate()
+    if (!payload) return
 
-    try {
-      setIsSaving(true)
-      const baseUrl = import.meta.env.VITE_API_URL || (typeof window !== 'undefined' ? window.location.origin : '')
-      const res = await fetch(`${baseUrl}/api/admin/landing/draft`, {
-        method: 'PUT',
-        headers: {
-          ...getAuthHeaders(),
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(payload),
-      })
-      const json = await res.json().catch(() => ({}))
-      if (res.ok && json.status === 'success') {
-        markReviewsShown()
-        setLandingContent(json.revision?.content ?? payload)
-        setHasUnsavedChanges(false)
-        setMessage({
-          type: 'success',
-          text: tx(`Draft ${testimonials.length} testimoni berhasil disimpan!`, `Draft with ${testimonials.length} testimonials saved.`),
-        })
-      } else {
-        const detail = Array.isArray(json.errors) && json.errors.length > 0 ? json.errors[0] : json.message
-        setMessage({
-          type: 'error',
-          text: tx(`Gagal menyimpan draft testimoni: ${detail || res.statusText}`, `Could not save the draft: ${detail || res.statusText}`),
-        })
-      }
-    } catch (err) {
-      console.error('Save draft error', err)
-      setMessage({ type: 'error', text: tx('Terjadi kesalahan jaringan saat menyimpan draft testimoni.', 'Network error while saving the draft.') })
-    } finally {
-      setIsSaving(false)
+    const data = await runLandingMutation<{
+      status?: string
+      revision?: { content?: LandingContentMutation }
+      issues?: CmsValidationIssue[]
+    }>('/draft', 'PUT', payload, tx('Gagal menyimpan draft testimoni', 'Could not save the draft'))
+
+    if (!data) return
+    await markReviewsShown()
+    const saved = normalizeLandingContentMutation(data.revision?.content ?? payload)
+    history.markSaved(saved)
+    setHasActiveDraft(true)
+    const count = saved.sections.find((s): s is ClientStoriesSection => s.key === 'clientStories')?.items.length ?? clientStoriesSection.items.length
+    notify('success', tx(`Draft ${count} testimoni berhasil disimpan.`, `Draft with ${count} testimonials saved.`))
+  }
+
+  const handleRequestPublish = () => {
+    if (isMutating || isLoading) return
+    if (prepareAndValidate()) {
+      setPublishConfirmOpen(true)
     }
   }
 
-  // Publish to Live Homepage
-  const handlePublish = async () => {
-    const payload = buildUpdatedLandingContent()
+  const handleConfirmPublish = async () => {
+    if (isMutating || isLoading) return
+    const payload = prepareAndValidate()
     if (!payload) {
-      setMessage({ type: 'error', text: tx('Data landing content belum siap.', 'The landing content is not ready yet.') })
+      setPublishConfirmOpen(false)
       return
     }
 
-    if (testimonials.length < LANDING_REPEATER_BOUNDS.clientStories.min) {
-      setMessage({ type: 'error', text: tx(`Minimal dibutuhkan ${LANDING_REPEATER_BOUNDS.clientStories.min} testimoni agar carousel dapat berjalan optimal.`, `The carousel needs at least ${LANDING_REPEATER_BOUNDS.clientStories.min} testimonials.`) })
-      return
-    }
+    const data = await runLandingMutation<{
+      status?: string
+      content?: LandingContentMutation
+      issues?: CmsValidationIssue[]
+    }>('/publish', 'POST', payload, tx('Gagal menerbitkan testimoni', 'Could not publish testimonials'))
 
-    const validationErrors = getLandingContentMutationErrors(payload)
-    if (validationErrors.length > 0) {
-      setMessage({ type: 'error', text: tx(`Validasi gagal sebelum terbit: ${validationErrors[0]}`, `Check failed before publishing: ${validationErrors[0]}`) })
-      return
-    }
-
-    try {
-      setIsSaving(true)
-      const baseUrl = import.meta.env.VITE_API_URL || (typeof window !== 'undefined' ? window.location.origin : '')
-      const headers = getAuthHeaders()
-
-      const res = await fetch(`${baseUrl}/api/admin/landing/publish`, {
-        method: 'POST',
-        headers: {
-          ...headers,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(payload),
-      })
-
-      const resJson = await res.json().catch(() => ({}))
-      if (res.ok && resJson.status === 'success') {
-        markReviewsShown()
-        setLandingContent(resJson.content ?? payload)
-        setHasUnsavedChanges(false)
-        setMessage({
-          type: 'success',
-          text: tx(`🎉 Sukses! ${testimonials.length} testimoni berhasil diterbitkan ke auto-moving carousel di homepage!`, `Published ${testimonials.length} testimonials to the homepage carousel.`),
-        })
-      } else {
-        const detail = Array.isArray(resJson.errors) && resJson.errors.length > 0 ? resJson.errors[0] : resJson.message
-        setMessage({
-          type: 'error',
-          text: tx(`Gagal menerbitkan testimoni: ${detail || res.statusText}`, `Could not publish: ${detail || res.statusText}`),
-        })
-      }
-    } catch (err) {
-      console.error('Publish error', err)
-      setMessage({ type: 'error', text: tx('Terjadi kesalahan jaringan saat mempublikasikan testimoni.', 'Network error while publishing.') })
-    } finally {
-      setIsSaving(false)
-    }
+    setPublishConfirmOpen(false)
+    if (!data) return
+    await markReviewsShown()
+    const published = normalizeLandingContentMutation(data.content ?? payload)
+    history.markSaved(published)
+    setHasActiveDraft(false)
+    const count = published.sections.find((s): s is ClientStoriesSection => s.key === 'clientStories')?.items.length ?? clientStoriesSection.items.length
+    notify('success', tx(`${count} testimoni berhasil diterbitkan ke carousel homepage.`, `Published ${count} testimonials to the homepage carousel.`))
   }
+
+  const handleRevertSection = () => {
+    if (!baselineSection || isMutating || isLoading) return
+    updateClientStories('commit', () => structuredClone(baselineSection))
+    setValidationIssues([])
+    notify('info', tx('Section testimoni dikembalikan ke versi tersimpan terakhir.', 'Client testimonials reverted to last saved state.'))
+  }
+
+  const handleToggleItemVisibility = (item: ClientStoryItem) => {
+    const key = testimonialKey(item)
+    const currentlyHidden = hiddenKeysSet.has(key)
+    if (!currentlyHidden && visibleItemsCount <= LANDING_REPEATER_BOUNDS.clientStories.min) {
+      notify('error', tx('Minimal 3 testimoni harus tampil.', 'At least 3 testimonials must be shown.'))
+      return
+    }
+
+    updateClientStories('commit', (prev) => toggleClientStoryVisibility(prev, key))
+  }
+
+  const handleImportReview = (review: ImportedReview) => {
+    if (clientStoriesSection.items.length >= LANDING_REPEATER_BOUNDS.clientStories.max) {
+      notify(
+        'error',
+        tx(
+          `Maksimal ${LANDING_REPEATER_BOUNDS.clientStories.max} testimoni diperbolehkan sebagai batas aman.`,
+          `At most ${LANDING_REPEATER_BOUNDS.clientStories.max} testimonials are allowed.`,
+        ),
+      )
+      return
+    }
+
+    updateClientStories('commit', (prev) => ({
+      ...prev,
+      items: [
+        {
+          id: generateSafeCmsId('story'),
+          position: 0,
+          title: { id: review.name, en: review.name },
+          description: { id: review.quoteId, en: review.quoteEn || review.quoteId },
+        },
+        ...prev.items,
+      ].map((item, position) => ({ ...item, position })),
+    }))
+    setTakenReviews((current) => (current.includes(review.id) ? current : [...current, review.id]))
+    notify('success', tx('Ditambahkan ke urutan teratas. Simpan draft, lalu terbitkan.', 'Added at the top. Save the draft, then publish.'))
+  }
+
+  const publishSummaryItems = useMemo(() => {
+    const summary = [
+      tx(
+        `Total testimoni tersimpan: ${clientStoriesSection.items.length}`,
+        `Total testimonials: ${clientStoriesSection.items.length}`,
+      ),
+      tx(
+        `Tayang di beranda: ${activeHomepageDisplayCount} dari ${visibleItemsCount} testimoni aktif`,
+        `Shown on homepage: ${activeHomepageDisplayCount} of ${visibleItemsCount} visible testimonials`,
+      ),
+    ]
+    if (isClientStoriesDirty) {
+      summary.push(tx('Section Testimoni Klien memiliki perubahan baru', 'Client Testimonials section has new changes'))
+    } else if (hasActiveDraft) {
+      summary.push(tx('Draf tersimpan siap diterbitkan ke publik', 'Saved draft ready to publish'))
+    }
+    return summary
+  }, [activeHomepageDisplayCount, clientStoriesSection.items.length, hasActiveDraft, isClientStoriesDirty, tx, visibleItemsCount])
 
   return (
-    <div className="space-y-8 max-w-6xl">
-      {/* Header Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 sm:p-8 rounded-2xl border border-slate-200/80 shadow-xs">
-        <div>
-          <div className="flex items-center gap-2 mb-2">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-full text-xs font-semibold">
-              <MessageSquareQuote className="size-3.5" />
-              <span>{tx('Modul Testimoni Klien', 'Client testimonials')}</span>
-            </span>
-            {hasUnsavedChanges && (
-              <span className="px-2.5 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 rounded-full text-[11px] font-bold animate-pulse">
-                {tx('Ada Perubahan Belum Terbit', 'Unpublished changes')}
-              </span>
-            )}
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-            {tx('Manajemen Testimoni Klien', 'Client Testimonials')}
-          </h1>
-          <p className="text-sm text-slate-500 mt-1 max-w-2xl leading-relaxed">
-            {tx('Kelola kutipan ulasan pengalaman klien. Data ini langsung terhubung dengan auto-moving carousel interaktif di homepage dengan verifikasi kode etik HIMPSI.', 'Manage client quotes. They feed the moving carousel on the homepage and must follow the HIMPSI code of ethics.')}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
-          <button
-            type="button"
-            onClick={handleAddNew}
-            className="inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-slate-300 text-slate-800 hover:bg-slate-50 font-semibold text-xs rounded-xl shadow-2xs transition-all cursor-pointer"
-          >
-            <Plus className="size-4" />
-            <span>{tx('Tambah Testimoni', 'Add testimonial')}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleSaveDraft}
-            disabled={isSaving || isLoading}
-            className="inline-flex items-center gap-2 px-4 py-2.5 bg-gold-50 hover:bg-gold-100 disabled:opacity-50 text-navy-800 border border-gold-200 font-semibold text-xs rounded-xl shadow-2xs transition-all cursor-pointer"
-          >
-            <span>{tx('Simpan Draft', 'Save draft')}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handlePublish}
-            disabled={isSaving || isLoading}
-            className="inline-flex items-center gap-2 px-5 py-2.5 bg-navy-800 hover:bg-navy-900 disabled:opacity-50 text-white font-semibold text-xs rounded-xl shadow-xs transition-all cursor-pointer"
-          >
-            {isSaving ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
-            <span>{isSaving ? tx('Menerbitkan...', 'Publishing...') : tx('Terbitkan ke Homepage', 'Publish to homepage')}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Alert Messages */}
-      <AnimatePresence>
-        {message && (
-          <motion.div
-            initial={{ opacity: 0, y: -6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            className={`p-4 rounded-xl text-sm flex items-start justify-between gap-3 border ${
-              message.type === 'success'
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                : 'bg-rose-50 border-rose-200 text-rose-900'
-            }`}
-          >
-            <div className="flex items-center gap-2.5">
-              {message.type === 'success' ? (
-                <CheckCircle2 className="size-5 text-emerald-600 shrink-0" />
-              ) : (
-                <AlertCircle className="size-5 text-rose-600 shrink-0" />
-              )}
-              <span className="font-medium">{message.text === 'LOAD_FAILED' ? tx('Gagal memuat data testimoni dari server.', 'Could not load the testimonials from the server.') : message.text}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setMessage(null)}
-              className="text-xs font-bold opacity-60 hover:opacity-100"
-            >
-              ✕
-            </button>
-          </motion.div>
+    <div ref={editorRootRef}>
+      <CmsEditorShell
+        backTo="/dashboard"
+        backLabel={tx('Dashboard', 'Dashboard')}
+        title={tx('Manajemen Testimoni Klien', 'Client Testimonials')}
+        subtitle={tx(
+          'Kelola kutipan ulasan pengalaman klien untuk carousel homepage dengan verifikasi kode etik HIMPSI.',
+          'Manage client quotes for the homepage carousel in compliance with the HIMPSI code of ethics.',
         )}
-      </AnimatePresence>
-
-      {/* Live Preview Strip: Moving Carousel Preview */}
-      <div className="admin-keep-light p-6 bg-gradient-to-b from-[#fbf8f2] to-[#f4ece1] rounded-2xl border border-secondary/10 shadow-xs space-y-3">
-        <div className="flex items-center justify-between text-xs font-bold text-secondary">
-          <div className="flex items-center gap-2">
-            <Eye className="size-4 text-[#946a22]" />
-            <span>Live Interactive Preview (Auto-moving Carousel Homepage)</span>
-          </div>
-          <span className="text-[11px] font-normal text-slate-500">
-            {tx('Arahkan kursor untuk menjeda putaran', 'Hover to pause')}
-          </span>
-        </div>
-
-        {/* Mini Marquee Preview */}
-        <div className="relative overflow-hidden [mask-image:linear-gradient(to_right,transparent,white_5%,white_95%,transparent)] py-2">
-          <div className="animate-marquee flex gap-4 py-2">
-            {(testimonials.length > 0 ? [...testimonials, ...testimonials] : []).map((t, i) => (
-              <div
-                key={`${t.id}-preview-${i}`}
-                className="w-72 shrink-0 bg-white rounded-xl p-4 border border-secondary/10 shadow-2xs select-none"
-              >
-                <div className="flex items-center justify-between mb-2">
-                  <div className="flex gap-0.5 text-amber-400">
-                    {Array.from({ length: 5 }).map((_, s) => (
-                      <Star key={s} className="size-3 fill-amber-400 text-amber-400" />
-                    ))}
-                  </div>
-                  <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200/60">
-                    {tx('Terverifikasi', 'Verified')}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-700 line-clamp-3 leading-relaxed italic">
-                  “{t.description.id}”
-                </p>
-                <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-500">
-                  <span className="font-semibold text-slate-800 truncate max-w-[150px]">{t.title.id}</span>
-                  <span className="text-slate-400">HIMPSI</span>
-                </div>
+        isDirty={history.isDirty}
+        hasActiveDraft={hasActiveDraft}
+        canUndo={history.canUndo}
+        canRedo={history.canRedo}
+        undoCount={history.undoCount}
+        redoCount={history.redoCount}
+        onUndo={history.undo}
+        onRedo={history.redo}
+        localeMode={localeMode}
+        onLocaleModeChange={setLocaleMode}
+        onSaveDraft={() => void handleSaveDraft()}
+        onPublish={handleRequestPublish}
+        isMutating={isMutating || isLoading}
+        saveDraftLabel={tx('Simpan Draft', 'Save draft')}
+        publishLabel={tx('Terbitkan ke Homepage', 'Publish to homepage')}
+        validationIssues={validationIssues}
+        onJumpToIssue={jumpToIssue}
+        statusBanner={statusBanner}
+        preview={
+          <LivePreviewFrame
+            mode="section"
+            allowModeToggle={false}
+            viewport={previewViewport}
+            onViewportChange={setPreviewViewport}
+            previewLocale={previewLocale}
+            onPreviewLocaleChange={setPreviewLocale}
+            activeSectionKey="clientStories"
+          >
+            <LandingContentProvider content={deferredDraft} localeOverride={previewLocale}>
+              <div data-preview-section="clientStories">
+                <ClientStories />
               </div>
-            ))}
+            </LandingContentProvider>
+          </LivePreviewFrame>
+        }
+      >
+        <div className="@container/toolbar w-full rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/70 sm:p-5">
+          <div className="flex flex-col gap-3 @[38rem]/toolbar:flex-row @[38rem]/toolbar:flex-wrap @[38rem]/toolbar:items-center @[38rem]/toolbar:justify-between">
+            <div className="min-w-0 w-full space-y-1 break-words @[38rem]/toolbar:w-auto @[38rem]/toolbar:flex-[1_1_18rem]">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+                  {tx('Ringkasan & Kontrol Section', 'Section Overview & Controls')}
+                </h2>
+                <Badge variant="outline" className="tabular-nums border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+                  {clientStoriesSection.items.length} {tx('total', 'total')}
+                </Badge>
+                <Badge variant="outline" className="tabular-nums border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                  {activeHomepageDisplayCount} {tx('tayang di beranda', 'on homepage')}
+                </Badge>
+                {isClientStoriesDirty && (
+                  <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+                    {tx('Diubah', 'Modified')}
+                  </Badge>
+                )}
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {tx(
+                  'Minimal 3 testimoni aktif. Gunakan Ctrl/Cmd+Z untuk Undo atau kembalikan ke versi tersimpan.',
+                  'Minimum 3 active testimonials. Use Ctrl/Cmd+Z to Undo or revert to the last saved state.',
+                )}
+              </p>
+            </div>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-9 shrink-0 gap-1.5"
+              disabled={isMutating || isLoading || !isClientStoriesDirty}
+              onClick={handleRevertSection}
+            >
+              <RotateCcw className="size-4" strokeWidth={1.75} aria-hidden="true" />
+              <span>{tx('Kembalikan Section Ini', 'Revert Changes')}</span>
+            </Button>
           </div>
-        </div>
-      </div>
-
-      <ReviewInbox
-        onShow={(review) => {
-          setTestimonials((current) => [
-            // First in the list, so it is within the number shown on the homepage.
-            { id: generateSafeCmsId('story'), position: 0, title: { id: review.name, en: review.name }, description: { id: review.quoteId, en: review.quoteEn } },
-            ...current,
-          ].map((item, position) => ({ ...item, position })))
-          setTakenReviews((current) => [...current, review.id])
-          setHasUnsavedChanges(true)
-          setMessage({ type: 'success', text: tx('Ditambahkan ke urutan teratas. Simpan draft, lalu terbitkan.', 'Added at the top. Save the draft, then publish.') })
-        }}
-        taken={takenReviews}
-      />
-
-      {/* Testimonials List */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-          <div>
-            <h2 className="text-base font-bold text-slate-900">
-              {tx('Semua Testimoni', 'All testimonials')} ({testimonials.length})
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {tx('Urutan kartu di bawah menentukan urutan tayang pada carousel homepage.', 'The order below is the order on the homepage carousel.')}
-            </p>
-          </div>
-          <span className="text-xs font-semibold text-slate-500 bg-slate-100 px-3 py-1 rounded-lg">
-            {tx('Min. 3 testimoni', 'Min. 3 testimonials')}
-          </span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-6 py-3 text-xs text-slate-700">
-          <label className="flex items-center gap-2 font-semibold">
-            {tx('Jumlah yang tampil di beranda', 'Number shown on the homepage')}
-            <input
-              className="w-20 rounded-lg border border-slate-300 px-2 py-1 text-xs"
-              max={TESTIMONIALS_HOMEPAGE_MAX}
-              min={3}
-              onChange={(event) => {
-                const homepageCount = Math.min(Math.max(Math.round(Number(event.target.value)) || 3, 3), TESTIMONIALS_HOMEPAGE_MAX)
-                setDisplay((current) => ({ ...current, homepageCount }))
-                setHasUnsavedChanges(true)
-              }}
-              type="number"
-              value={display.homepageCount}
-            />
-          </label>
-          <span className="text-slate-500">
-            {tx(`Yang tampil: urutan teratas yang dicentang, paling banyak ${TESTIMONIALS_HOMEPAGE_MAX}. Sisanya tetap tersimpan.`, `Shown: the topmost ticked ones, at most ${TESTIMONIALS_HOMEPAGE_MAX}. The rest stay saved.`)}
-          </span>
         </div>
 
         {isLoading ? (
-          <div className="p-12 text-center text-slate-400 flex flex-col items-center gap-2">
-            <Loader2 className="size-6 animate-spin text-navy-700" />
+          <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white p-12 text-slate-500 dark:border-slate-800 dark:bg-slate-900/60">
+            <Loader2 className="size-6 animate-spin text-navy-700 dark:text-gold-400" aria-hidden="true" />
             <p className="text-sm">{tx('Memuat data testimoni...', 'Loading testimonials...')}</p>
           </div>
-        ) : testimonials.length === 0 ? (
-          <div className="p-12 text-center text-slate-500">
-            <Quote className="size-10 mx-auto text-slate-300 mb-3" />
-            <p className="font-semibold text-slate-800">{tx('Belum ada testimoni tersimpan', 'No testimonials saved yet')}</p>
-            <p className="text-xs text-slate-400 mt-1 mb-4">{tx('Klik tombol di bawah untuk menambahkan testimoni pertama.', 'Use the button below to add the first one.')}</p>
-            <button
-              type="button"
-              onClick={handleAddNew}
-              className="px-4 py-2 bg-navy-800 text-white rounded-xl text-xs font-semibold shadow-xs hover:bg-navy-900 cursor-pointer"
-            >
-              {tx('+ Tambah Testimoni Baru', '+ Add new testimonial')}
-            </button>
-          </div>
         ) : (
-          <div className="divide-y divide-slate-100">
-            {testimonials.map((item, index) => (
-              <div
-                key={item.id}
-                className="p-5 sm:p-6 hover:bg-slate-50/70 transition-colors flex flex-col sm:flex-row sm:items-start justify-between gap-4"
-              >
-                <label className="flex shrink-0 cursor-pointer items-center gap-1.5 text-xs font-semibold text-slate-600">
-                  <input
-                    aria-label={tx(`Tampilkan testimoni ${item.title.id}`, `Show testimonial ${item.title.id}`)}
-                    checked={!display.hiddenKeys.includes(testimonialKey(item))}
-                    className="size-4"
-                    onChange={(event) => {
-                      const show = event.target.checked
-                      if (!show && testimonials.length - display.hiddenKeys.length <= 3) {
-                        setMessage({ type: 'error', text: tx('Minimal 3 testimoni harus tampil.', 'At least 3 testimonials must be shown.') })
-                        return
-                      }
-                      const key = testimonialKey(item)
-                      setDisplay((current) => ({ ...current, hiddenKeys: show ? current.hiddenKeys.filter((other) => other !== key) : [...current.hiddenKeys, key] }))
-                      setHasUnsavedChanges(true)
-                    }}
-                    type="checkbox"
-                  />
-                  {tx('Tampil', 'Shown')}
-                </label>
-                <div className="flex items-start gap-3 flex-1 min-w-0">
-                  <span className="flex items-center justify-center size-7 rounded-lg bg-slate-100 text-slate-700 font-bold text-xs shrink-0">
-                    #{index + 1}
-                  </span>
+          <>
+            <ReviewInbox onShow={handleImportReview} taken={takenReviews} />
 
-                  <div className="space-y-1.5 flex-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="font-bold text-sm text-slate-900 truncate">
-                        {item.title.id}
-                      </h3>
-                      {item.title.en && item.title.en !== item.title.id && (
-                        <span className="text-[11px] text-slate-500 italic">
-                          ({item.title.en})
-                        </span>
-                      )}
-                      <div className="flex gap-0.5 text-amber-400 ml-1">
-                        {Array.from({ length: 5 }).map((_, s) => (
-                          <Star key={s} className="size-3.5 fill-amber-400 text-amber-400" />
-                        ))}
-                      </div>
-                    </div>
+            <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/60 sm:p-5">
+              <div className="space-y-0.5">
+                <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  {tx('Teks Header & Pengaturan Tampilan', 'Section Copy & Display Settings')}
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {tx(
+                    'Atur judul section, label rating Google, serta jumlah kartu yang tampil di beranda.',
+                    'Configure section headings, Google rating label, and how many cards appear on the homepage.',
+                  )}
+                </p>
+              </div>
 
-                    <blockquote className="text-xs text-slate-700 leading-relaxed bg-slate-50 border-l-2 border-primary/60 pl-3 py-1 my-1 rounded-r-md">
-                      “{item.description.id}”
-                    </blockquote>
+              <BilingualField
+                label={tx('Eyebrow (Label Atas)', 'Eyebrow Label')}
+                fieldId="clientStories.eyebrow"
+                value={clientStoriesSection.eyebrow ?? { id: '', en: '' }}
+                optional
+                localeMode={localeMode}
+                error={issueLookup.getFieldError('clientStories', 'eyebrow')}
+                onChange={(next) =>
+                  updateClientStories('field', (prev) => ({ ...prev, eyebrow: next }), 'clientStories.eyebrow')
+                }
+              />
 
-                    {item.description.en && item.description.en !== item.description.id && (
-                      <blockquote className="text-xs text-slate-500 leading-relaxed pl-3 italic">
-                        “{item.description.en}”
-                      </blockquote>
+              <BilingualField
+                label={tx('Judul Section', 'Section Headline')}
+                fieldId="clientStories.headline"
+                value={clientStoriesSection.headline}
+                localeMode={localeMode}
+                error={issueLookup.getFieldError('clientStories', 'headline')}
+                onChange={(next) =>
+                  updateClientStories('field', (prev) => ({ ...prev, headline: next }), 'clientStories.headline')
+                }
+              />
+
+              <BilingualField
+                label={tx('Deskripsi Section', 'Section Description')}
+                fieldId="clientStories.description"
+                value={clientStoriesSection.description}
+                multiline
+                localeMode={localeMode}
+                error={issueLookup.getFieldError('clientStories', 'description')}
+                onChange={(next) =>
+                  updateClientStories('field', (prev) => ({ ...prev, description: next }), 'clientStories.description')
+                }
+              />
+
+              <BilingualField
+                label={tx('Ajakan Ulasan Klien', 'Review Prompt')}
+                fieldId="clientStories.reviewPrompt"
+                value={clientStoriesSection.reviewPrompt ?? { id: '', en: '' }}
+                optional
+                multiline
+                localeMode={localeMode}
+                error={issueLookup.getFieldError('clientStories', 'reviewPrompt')}
+                onChange={(next) =>
+                  updateClientStories('field', (prev) => ({ ...prev, reviewPrompt: next }), 'clientStories.reviewPrompt')
+                }
+              />
+
+              <div className="grid gap-4 @[34rem]/editor:grid-cols-2">
+                <BilingualField
+                  label={tx('Label Rating Google', 'Google Rating Label')}
+                  fieldId="clientStories.googleRatingLabel"
+                  value={clientStoriesSection.googleRatingLabel ?? { id: '', en: '' }}
+                  optional
+                  localeMode={localeMode}
+                  error={issueLookup.getFieldError('clientStories', 'googleRatingLabel')}
+                  onChange={(next) =>
+                    updateClientStories('field', (prev) => ({ ...prev, googleRatingLabel: next }), 'clientStories.googleRatingLabel')
+                  }
+                />
+
+                <BilingualField
+                  label={tx('Label Tombol Google Reviews', 'Google Action Label')}
+                  fieldId="clientStories.googleActionLabel"
+                  value={clientStoriesSection.googleActionLabel ?? { id: '', en: '' }}
+                  optional
+                  localeMode={localeMode}
+                  error={issueLookup.getFieldError('clientStories', 'googleActionLabel')}
+                  onChange={(next) =>
+                    updateClientStories('field', (prev) => ({ ...prev, googleActionLabel: next }), 'clientStories.googleActionLabel')
+                  }
+                />
+              </div>
+
+              <CmsUrlField
+                label={tx('URL Google Reviews', 'Google Reviews URL')}
+                fieldId="clientStories.googleActionUrl"
+                value={clientStoriesSection.googleActionUrl ?? ''}
+                optional
+                error={asFieldError(issueLookup.getFieldError('clientStories', 'googleActionUrl'))}
+                onChange={(nextUrl) =>
+                  updateClientStories('field', (prev) => ({ ...prev, googleActionUrl: nextUrl }), 'clientStories.googleActionUrl')
+                }
+              />
+
+              <div className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 @[28rem]/editor:flex-row @[28rem]/editor:items-center @[28rem]/editor:justify-between dark:border-slate-800 dark:bg-slate-900/40">
+                <div className="min-w-0 break-words">
+                  <Label
+                    htmlFor="testimonials-homepage-count"
+                    className="text-sm font-medium text-slate-900 dark:text-slate-100"
+                  >
+                    {tx('Jumlah Testimoni Tampil di Beranda', 'Number shown on the homepage')}
+                  </Label>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {tx(
+                      `Yang tampil: urutan teratas yang aktif, minimal 3 dan maksimal ${TESTIMONIALS_HOMEPAGE_MAX}. Sisanya tetap tersimpan.`,
+                      `Shown: the topmost visible ones, between 3 and ${TESTIMONIALS_HOMEPAGE_MAX}. The rest stay saved.`,
                     )}
-                  </div>
+                  </p>
                 </div>
-
-                {/* Actions */}
-                <div className="flex items-center gap-1.5 self-end sm:self-center shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleMoveUp(index)}
-                    disabled={index === 0}
-                    title={tx('Geser ke atas', 'Move up')}
-                    className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-white hover:text-slate-900 disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
-                  >
-                    <ArrowUp className="size-4" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleMoveDown(index)}
-                    disabled={index === testimonials.length - 1}
-                    title={tx('Geser ke bawah', 'Move down')}
-                    className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-white hover:text-slate-900 disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
-                  >
-                    <ArrowDown className="size-4" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleEdit(index)}
-                    title={tx('Edit testimoni', 'Edit testimonial')}
-                    className="p-1.5 rounded-lg border border-gold-200 text-navy-700 hover:bg-gold-50 cursor-pointer"
-                  >
-                    <Edit3 className="size-4" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(index)}
-                    title={tx('Hapus testimoni', 'Remove testimonial')}
-                    className="p-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 cursor-pointer"
-                  >
-                    <Trash2 className="size-4" />
-                  </button>
-                </div>
+                <Input
+                  id="testimonials-homepage-count"
+                  data-cms-field="clientStories.display.homepageCount"
+                  type="number"
+                  min={3}
+                  max={TESTIMONIALS_HOMEPAGE_MAX}
+                  value={homepageCount}
+                  onChange={(event) => {
+                    const parsed = Number(event.target.value)
+                    if (Number.isNaN(parsed)) return
+                    const clamped = Math.min(Math.max(Math.round(parsed), 3), TESTIMONIALS_HOMEPAGE_MAX)
+                    updateClientStories('commit', (prev) => ({
+                      ...prev,
+                      display: {
+                        homepageCount: clamped,
+                        hiddenKeys: prev.display?.hiddenKeys ?? [],
+                      },
+                    }))
+                  }}
+                  className="w-24 tabular-nums"
+                />
               </div>
-            ))}
-          </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/60 sm:p-5">
+              <RepeaterList
+                title={tx('Semua Testimoni', 'All testimonials')}
+                description={tx(
+                  'Urutan kartu di bawah menentukan urutan tayang pada carousel homepage.',
+                  'The order below is the order on the homepage carousel.',
+                )}
+                items={clientStoriesSection.items}
+                minItems={LANDING_REPEATER_BOUNDS.clientStories.min}
+                maxItems={LANDING_REPEATER_BOUNDS.clientStories.max}
+                fieldIdPrefix="clientStories.items"
+                addLabel={tx('Tambah Testimoni', 'Add testimonial')}
+                getItemSummary={(item) => item.title[isEn ? 'en' : 'id'] || item.title.id || item.id}
+                onAdd={() => {
+                  if (clientStoriesSection.items.length >= LANDING_REPEATER_BOUNDS.clientStories.max) {
+                    notify(
+                      'error',
+                      tx(
+                        `Maksimal ${LANDING_REPEATER_BOUNDS.clientStories.max} testimoni diperbolehkan.`,
+                        `At most ${LANDING_REPEATER_BOUNDS.clientStories.max} testimonials are allowed.`,
+                      ),
+                    )
+                    return
+                  }
+                  updateClientStories('commit', (prev) => ({
+                    ...prev,
+                    items: [
+                      ...prev.items,
+                      {
+                        id: generateSafeCmsId('story'),
+                        position: prev.items.length,
+                        title: {
+                          id: DEMOGRAPHIC_PRESETS[0].id,
+                          en: DEMOGRAPHIC_PRESETS[0].en,
+                        },
+                        description: { id: '', en: '' },
+                      },
+                    ],
+                  }))
+                }}
+                onReorder={(nextItems) =>
+                  updateClientStories('commit', (prev) => ({ ...prev, items: nextItems }))
+                }
+                onRemove={(_removedItem, idx) => {
+                  if (clientStoriesSection.items.length <= LANDING_REPEATER_BOUNDS.clientStories.min) {
+                    notify(
+                      'error',
+                      tx(
+                        'Minimal harus ada 3 testimoni aktif untuk carousel homepage.',
+                        'The homepage carousel needs at least 3 testimonials.',
+                      ),
+                    )
+                    return
+                  }
+                  updateClientStories('commit', (prev) => removeClientStoryItem(prev, idx))
+                }}
+                renderItem={(item, idx) => {
+                  const key = testimonialKey(item)
+                  const isHidden = hiddenKeysSet.has(key)
+
+                  return (
+                    <div className="space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={!isHidden}
+                          aria-label={tx(
+                            `Tampilkan testimoni ${item.title.id}`,
+                            `Show testimonial ${item.title.id}`,
+                          )}
+                          onClick={() => handleToggleItemVisibility(item)}
+                          className={cn(
+                            'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-500',
+                            !isHidden
+                              ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                              : 'border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300',
+                          )}
+                        >
+                          {!isHidden ? (
+                            <Eye className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                          ) : (
+                            <EyeOff className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                          )}
+                          <span>
+                            {!isHidden
+                              ? tx('Tampil di Beranda', 'Visible on Homepage')
+                              : tx('Disembunyikan', 'Hidden')}
+                          </span>
+                        </button>
+
+                        <span className="font-mono text-[11px] text-slate-400">
+                          key: {key}
+                        </span>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <p className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                          {tx('Pilihan Cepat Demografi / Format Klien:', 'Quick client labels:')}
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {DEMOGRAPHIC_PRESETS.map((preset) => (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              onClick={() =>
+                                updateClientStories('commit', (prev) =>
+                                  updateClientStoryItemPreservingHidden(prev, idx, (entry) => ({
+                                    ...entry,
+                                    title: { id: preset.id, en: preset.en },
+                                  })),
+                                )
+                              }
+                              className="cursor-pointer rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:border-gold-500 hover:bg-gold-50 hover:text-navy-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                            >
+                              {isEn ? preset.en : preset.id}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <BilingualField
+                        label={tx('Label Klien / Format Sesi', 'Client Label / Session Format')}
+                        fieldId={`clientStories.items.${idx}.title`}
+                        value={item.title}
+                        localeMode={localeMode}
+                        error={issueLookup.getFieldError('clientStories', `items.${idx}.title`)}
+                        onChange={(next) =>
+                          updateClientStories(
+                            'field',
+                            (prev) =>
+                              updateClientStoryItemPreservingHidden(prev, idx, (entry) => ({
+                                ...entry,
+                                title: next,
+                              })),
+                            `clientStories.items.${idx}.title`,
+                          )
+                        }
+                      />
+
+                      <BilingualField
+                        label={tx('Isi Ulasan Testimoni', 'Testimonial Quote')}
+                        fieldId={`clientStories.items.${idx}.description`}
+                        value={item.description}
+                        multiline
+                        rows={3}
+                        localeMode={localeMode}
+                        error={issueLookup.getFieldError('clientStories', `items.${idx}.description`)}
+                        onChange={(next) =>
+                          updateClientStories(
+                            'field',
+                            (prev) =>
+                              updateClientStoryItemPreservingHidden(prev, idx, (entry) => ({
+                                ...entry,
+                                description: next,
+                              })),
+                            `clientStories.items.${idx}.description`,
+                          )
+                        }
+                      />
+                    </div>
+                  )
+                }}
+              />
+            </div>
+          </>
         )}
-      </div>
+      </CmsEditorShell>
 
-      {/* Modal Add / Edit */}
-      <AnimatePresence>
-        {isModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 10 }}
-              transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-              className="bg-white w-full max-w-xl rounded-2xl shadow-xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]"
-            >
-              <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-                <h3 className="font-bold text-slate-900 text-base">
-                  {editingIndex !== null ? tx('Edit Testimoni Klien', 'Edit testimonial') : tx('Tambah Testimoni Baru', 'Add new testimonial')}
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="size-8 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center cursor-pointer"
-                >
-                  ✕
-                </button>
-              </div>
-
-              <form onSubmit={handleSaveModal} className="p-6 space-y-4 overflow-y-auto">
-                {/* Preset Chips */}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                    {tx('Pilihan Cepat Demografi / Format Klien:', 'Quick client labels:')}
-                  </label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {DEMOGRAPHIC_PRESETS.map((preset) => (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => {
-                          setModalForm({
-                            ...modalForm,
-                            nameId: preset.id,
-                            nameEn: preset.en,
-                          })
-                        }}
-                        className="px-2.5 py-1 bg-slate-50 border border-slate-200 hover:border-gold-500 hover:bg-gold-50 hover:text-navy-800 rounded-md text-[11px] font-medium text-slate-700 transition-colors cursor-pointer"
-                      >
-                        {isEn ? preset.en : preset.id}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Name / Demographic (ID) */}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    {tx('Label Klien / Format Sesi (Bahasa Indonesia) *', 'Client label / session format (Indonesian) *')}
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder={tx('Contoh: Klien - Konseling Online, 28 th', 'Example: Klien - Konseling Online, 28 th')}
-                    value={modalForm.nameId}
-                    onChange={(e) => setModalForm({ ...modalForm, nameId: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-gold-500"
-                  />
-                </div>
-
-                {/* Name / Demographic (EN) */}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    {tx('Label Klien / Format Sesi (English)', 'Client label / session format (English)')}
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Example: Client - Online Counseling, 28 y.o."
-                    value={modalForm.nameEn}
-                    onChange={(e) => setModalForm({ ...modalForm, nameEn: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-gold-500"
-                  />
-                </div>
-
-                {/* Quote (ID) */}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    {tx('Isi Ulasan Testimoni (Bahasa Indonesia) *', 'Testimonial text (Indonesian) *')}
-                  </label>
-                  <textarea
-                    rows={4}
-                    required
-                    placeholder={tx('Tuliskan cerita dan pengalaman positif klien selama menjalani sesi konseling...', 'Write the client\'s experience during their sessions...')}
-                    value={modalForm.quoteId}
-                    onChange={(e) => setModalForm({ ...modalForm, quoteId: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-gold-500 leading-relaxed"
-                  />
-                </div>
-
-                {/* Quote (EN) */}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    {tx('Isi Ulasan Testimoni (English Translation)', 'Testimonial text (English translation)')}
-                  </label>
-                  <textarea
-                    rows={4}
-                    placeholder="English translation of client's feedback and experience..."
-                    value={modalForm.quoteEn}
-                    onChange={(e) => setModalForm({ ...modalForm, quoteEn: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-gold-500 leading-relaxed"
-                  />
-                </div>
-
-                <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setIsModalOpen(false)}
-                    className="px-4 py-2 border border-slate-300 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                  >
-                    {tx('Batal', 'Cancel')}
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-5 py-2 bg-navy-800 hover:bg-navy-900 text-white rounded-xl text-xs font-semibold shadow-xs cursor-pointer"
-                  >
-                    {editingIndex !== null ? tx('Simpan Perubahan', 'Save changes') : tx('Tambahkan', 'Add')}
-                  </button>
-                </div>
-              </form>
-            </motion.div>
-          </div>
+      <CmsConfirmDialog
+        open={publishConfirmOpen}
+        onOpenChange={setPublishConfirmOpen}
+        title={tx('Terbitkan Testimoni ke Homepage?', 'Publish Testimonials to Homepage?')}
+        description={tx(
+          'Perubahan testimoni berikut akan langsung tayang di carousel homepage dan menggantikan versi publik saat ini.',
+          'These testimonial changes will go live on the homepage carousel immediately and replace the current public version.',
         )}
-      </AnimatePresence>
+        summaryItems={publishSummaryItems}
+        confirmLabel={tx('Ya, Terbitkan Sekarang', 'Yes, Publish Now')}
+        cancelLabel={tx('Batal', 'Cancel')}
+        tone="primary"
+        loading={isMutating}
+        onConfirm={handleConfirmPublish}
+      />
+
+      <CmsConfirmDialog
+        open={unsavedGuard.isPromptOpen}
+        onOpenChange={(open) => {
+          if (!open) unsavedGuard.cancelNavigation()
+        }}
+        title={tx('Keluar tanpa menyimpan perubahan?', 'Leave without saving changes?')}
+        description={tx(
+          'Anda memiliki perubahan testimoni yang belum disimpan. Jika meninggalkan halaman ini sekarang, perubahan tersebut akan hilang.',
+          'You have unsaved testimonial changes. Leaving this page now will discard them.',
+        )}
+        confirmLabel={tx('Tinggalkan Halaman', 'Leave Page')}
+        cancelLabel={tx('Tetap di Editor', 'Stay in Editor')}
+        tone="warning"
+        onConfirm={unsavedGuard.confirmNavigation}
+      />
     </div>
   )
 }

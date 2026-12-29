@@ -9,6 +9,9 @@ const notMentionedInContent = sql`not exists (
   select 1 from ${schema.landingSectionTranslations}
   where position(${schema.mediaObjects.objectKey} in coalesce(${schema.landingSectionTranslations.contact}, '')) > 0
 ) and not exists (
+  select 1 from ${schema.landingSections}
+  where position(${schema.mediaObjects.objectKey} in coalesce(${schema.landingSections.extra}::text, '')) > 0
+) and not exists (
   select 1 from ${schema.landingSchedules}
   where ${schema.landingSchedules.status} in ('pending', 'publishing')
     and position(${schema.mediaObjects.objectKey} in ${schema.landingSchedules.hero}::text) > 0

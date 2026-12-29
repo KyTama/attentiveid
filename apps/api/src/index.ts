@@ -244,7 +244,20 @@ if (!(emailBulk.enabled && mailer.isConfigured)) {
 // Earlier homepage versions, and highlight cards waiting for their time (checked every minute).
 const landingHistory = createLandingHistory(db, contentTransitions, async (id) => {
     const read = await landingRepository.getRevision(id);
-    return read ? { content: read.content, publishedAt: read.revision.publishedAt } : null;
+    return read
+        ? {
+            content: read.content,
+            publishedAt: read.revision.publishedAt,
+            revision: {
+                id: read.revision.id,
+                number: read.revision.revisionNumber,
+                status: read.revision.status,
+                createdAt: read.revision.createdAt,
+                publishedAt: read.revision.publishedAt,
+                basedOnRevisionId: read.revision.basedOnRevisionId
+            }
+        }
+        : null;
 });
 setInterval(() => {
     void landingHistory.runDue(createAdminCapability('scheduler'), new Date())

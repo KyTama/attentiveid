@@ -2,8 +2,10 @@ import { eq, max, sql } from 'drizzle-orm';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import {
+    DEFAULT_OUR_LOCATIONS_SECTION,
     validateLandingContentMutation,
     type LandingContentMutation,
+    type LandingMedia,
     type LocalizedText
 } from '@attentiveid/shared';
 import { mapLandingSectionMutation } from '../repositories/landing-content.repository';
@@ -158,7 +160,8 @@ export const landingSeedContent = {
             ),
             primaryCta: localized('Konsultasi Sekarang', 'Consult Now'),
             contact: localized('WhatsApp: +62 851-5641-0912 | Email: contact@attentiveid.com', 'WhatsApp: +62 851-5641-0912 | Email: contact@attentiveid.com')
-        }
+        },
+        structuredClone(DEFAULT_OUR_LOCATIONS_SECTION)
     ]
 } satisfies LandingContentMutation;
 
@@ -210,10 +213,45 @@ export const createDrizzleLandingSeedDatabase = (
             basedOnRevisionId: null,
             revisionNumber: (sequence?.value ?? 0) + 1,
             status: 'published',
+            sectionOrder: content.sectionOrder ?? null,
             publishedAt
         }).returning({ id: schema.landingRevisions.id });
 
         if (!revision) throw new Error('Landing revision insert failed.');
+
+        const attachMedia = async (
+            role: string,
+            position: number,
+            media: LandingMedia,
+            fallbackWidth = 800,
+            fallbackHeight = 500
+        ) => {
+            const [existingMedia] = await transaction.select({ id: schema.mediaObjects.id })
+                .from(schema.mediaObjects)
+                .where(eq(schema.mediaObjects.objectKey, media.reference))
+                .limit(1);
+
+            let mediaObjectId = existingMedia?.id;
+            if (!mediaObjectId) {
+                const [newMedia] = await transaction.insert(schema.mediaObjects).values({
+                    objectKey: media.reference,
+                    width: media.width ?? fallbackWidth,
+                    height: media.height ?? fallbackHeight,
+                    altId: media.alt?.id ?? '',
+                    altEn: media.alt?.en ?? '',
+                    mimeType: 'image/webp',
+                    lifecycle: 'active'
+                }).returning({ id: schema.mediaObjects.id });
+                mediaObjectId = newMedia.id;
+            }
+
+            await transaction.insert(schema.mediaAttachments).values({
+                mediaObjectId,
+                landingRevisionId: revision.id,
+                role,
+                position
+            });
+        };
 
         for (const [position, sectionInput] of content.sections.entries()) {
             const mapped = mapLandingSectionMutation(sectionInput, position);
@@ -227,6 +265,12 @@ export const createDrizzleLandingSeedDatabase = (
             await transaction.insert(schema.landingSectionTranslations).values(
                 mapped.translations.map((translation) => ({ sectionId: section.id, ...translation }))
             );
+
+            if (mapped.branchMedia && mapped.branchMedia.length > 0) {
+                for (const branchMediaItem of mapped.branchMedia) {
+                    await attachMedia('ourLocations_branch', branchMediaItem.position, branchMediaItem.media);
+                }
+            }
 
             for (const itemInput of mapped.items) {
                 const [landingItem] = await transaction.insert(schema.landingItems).values({

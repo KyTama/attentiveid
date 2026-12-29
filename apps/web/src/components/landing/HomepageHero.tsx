@@ -11,7 +11,13 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { INTERACTIVE_SPRING } from '@/lib/motion'
-import { useLandingSection } from '@/features/content/landing-content-context'
+import {
+  isExternalCmsHref,
+  isHttpExternalCmsHref,
+  sanitizeCmsHref,
+  useLandingContent,
+  useLandingSection,
+} from '@/features/content/landing-content-context'
 import { getHeroStepsGridLayout, resolveHeroSlides, type ResolvedHeroSlide } from '@/features/content/hero-slides'
 import { useSciBriefHeroChips } from '@/features/sci-brief/use-hero-chips'
 import { HeroSlideVisual } from './HeroSlideVisual'
@@ -207,19 +213,23 @@ function HeroActionButton({
     ? 'inline-flex items-center gap-2.5 rounded-[10px] bg-[#14284B] px-5 py-3.5 text-sm font-bold text-white shadow-[0_8px_20px_-8px_rgba(20,40,75,0.5)] outline-none hover:bg-[#1D3560] focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 cursor-pointer'
     : 'inline-flex items-center gap-2 border-b-[1.5px] border-transparent pb-0.5 text-sm font-semibold text-[#1D3560] outline-none hover:border-[#E2AE52] focus-visible:ring-2 focus-visible:ring-primary cursor-pointer'
 
+  const safeUrl = sanitizeCmsHref(trimmedUrl, '#home')
+  const external = isExternalCmsHref(safeUrl)
+  const httpExternal = isHttpExternalCmsHref(safeUrl)
+
   const icon =
-    trimmedUrl.startsWith('http') || isPrimary ? (
+    httpExternal || isPrimary ? (
       <ArrowUpRight size={15} strokeWidth={2.2} />
     ) : (
       <ArrowRight size={15} strokeWidth={2.2} />
     )
 
-  if (trimmedUrl.startsWith('http')) {
+  if (external) {
     return (
       <motion.a
-        href={trimmedUrl}
-        target="_blank"
-        rel="noopener noreferrer"
+        href={safeUrl}
+        target={httpExternal ? '_blank' : undefined}
+        rel={httpExternal ? 'noopener noreferrer' : undefined}
         className={className}
         transition={INTERACTIVE_SPRING}
         whileHover={isPrimary ? { y: -2 } : { x: 2 }}
@@ -231,10 +241,10 @@ function HeroActionButton({
     )
   }
 
-  if (trimmedUrl.startsWith('#')) {
+  if (safeUrl.startsWith('#')) {
     return (
       <motion.a
-        href={trimmedUrl}
+        href={safeUrl}
         className={className}
         transition={INTERACTIVE_SPRING}
         whileHover={isPrimary ? { y: -2 } : { x: 2 }}
@@ -252,7 +262,7 @@ function HeroActionButton({
       whileHover={isPrimary ? { y: -2 } : { x: 2 }}
       whileTap={{ scale: 0.98 }}
     >
-      <Link to={trimmedUrl} className={className}>
+      <Link to={safeUrl} className={className}>
         <span>{label}</span>
         {icon}
       </Link>
@@ -411,8 +421,10 @@ export function HeroSlideBody({ slide, isId, preview }: { slide: ResolvedHeroSli
 
 export function HomepageHero() {
   const { i18n, t } = useTranslation()
-  const isId = i18n.resolvedLanguage === 'id' || i18n.language === 'id'
-  const localeKey = isId ? 'id' : 'en'
+  const managedContext = useLandingContent()
+  const managed = useLandingSection('hero')
+  const localeKey: 'id' | 'en' = managedContext?.locale ?? (i18n.resolvedLanguage === 'id' || i18n.language === 'id' ? 'id' : 'en')
+  const isId = localeKey === 'id'
   const shouldReduceMotion = useReducedMotion()
   const { isDismissed, restoreDock } = useCampaignDock()
   const [activeSlide, setActiveSlide] = useState(0)
@@ -422,7 +434,6 @@ export function HomepageHero() {
   const elapsedMsRef = useRef(0)
   const progressScale = useMotionValue(0)
 
-  const managed = useLandingSection('hero')
   const metrics = managed
     ? [...managed.section.items]
         .sort((left, right) => left.position - right.position)
@@ -438,7 +449,8 @@ export function HomepageHero() {
     return visibleSlides.length > 0 ? visibleSlides : [allSlides[0]]
   }, [managed?.section, managed?.locale, localeKey])
 
-  const safeActiveIndex = Math.min(activeSlide, slidesToRender.length - 1)
+  const resolvedActiveSlide = managedContext?.activeHeroSlideIndex ?? activeSlide
+  const safeActiveIndex = Math.max(0, Math.min(resolvedActiveSlide, slidesToRender.length - 1))
   const currentSlide = slidesToRender[safeActiveIndex]
 
   const goToSlide = useCallback(
@@ -545,7 +557,8 @@ export function HomepageHero() {
   const resolvedCampaignCards: CampaignCardItem[] = Array.isArray(customCampaigns?.cards)
     ? customCampaigns.cards.map((card: any, idx: number) => {
         const fallback = defaultCampaignCards[idx]
-        const resolvedUrl = card.url || fallback?.url || '#'
+        const rawUrl = card.url || fallback?.url || '#'
+        const resolvedUrl = sanitizeCmsHref(rawUrl, '#')
         return {
           id: card.id || `campaign-card-${idx}`,
           visible: card.visible !== false && !resolvedUrl.includes('assessment.attentiveid.com'),
@@ -599,7 +612,7 @@ export function HomepageHero() {
         <div className="flex items-center justify-between pb-5 text-xs">
           <div className="flex items-center gap-3 font-bold tracking-[0.22em] uppercase text-[#C08A2C]">
             <span className="inline-block h-[1.5px] w-[22px] bg-[#C08A2C]" aria-hidden="true" />
-            <span>{t('homepage.hero.kicker')}</span>
+            <span>{managed?.section.eyebrow?.[managed.locale] ?? t('homepage.hero.kicker')}</span>
           </div>
           <span className="hidden text-[13px] font-medium text-[#7B8496] sm:inline">
             {t('homepage.hero.kickerSub')}
@@ -613,9 +626,11 @@ export function HomepageHero() {
           aria-label={t('homepage.hero.kicker')}
           onFocusCapture={(event) => {
             const target = event.target
-            if (target instanceof HTMLElement) {
+            if (target && typeof (target as Element).closest === 'function') {
               try {
-                if (target.matches(':focus-visible')) setIsPaused(true)
+                if (typeof (target as Element).matches === 'function' && (target as Element).matches(':focus-visible')) {
+                  setIsPaused(true)
+                }
               } catch {
                 // Ignore unsupported :focus-visible selector in test environments.
               }
@@ -690,10 +705,14 @@ export function HomepageHero() {
                       key={slide.id}
                       type="button"
                       role="tab"
+                      data-preview-interactive="true"
                       aria-selected={isActiveTab}
                       aria-current={isActiveTab ? 'true' : undefined}
                       aria-label={`${displayIndex} ${slide.tabLabel}`}
-                      onClick={() => goToSlide(idx)}
+                      onClick={() => {
+                        goToSlide(idx)
+                        managedContext?.onActiveHeroSlideChange?.(idx, slide.id)
+                      }}
                       className={`group text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm ${
                         isActiveTab ? 'text-[#14284B]' : 'text-[#7B8496] hover:text-[#14284B]'
                       }`}
@@ -812,15 +831,16 @@ export function HomepageHero() {
                 const themeStyles = CARD_THEME_STYLES[card.theme] ?? CARD_THEME_STYLES.navy
                 const IconComponent = CARD_ICONS[card.icon] ?? Sparkles
 
+                const cardIsHttp = isHttpExternalCmsHref(card.url)
                 return (
                   <motion.a
                     key={card.id}
                     href={card.comingSoon ? undefined : card.url}
-                    target={!card.comingSoon && card.url.startsWith('http') ? '_blank' : undefined}
-                    rel={!card.comingSoon && card.url.startsWith('http') ? 'noopener noreferrer' : undefined}
+                    target={!card.comingSoon && cardIsHttp ? '_blank' : undefined}
+                    rel={!card.comingSoon && cardIsHttp ? 'noopener noreferrer' : undefined}
                     aria-disabled={card.comingSoon ? true : undefined}
                     aria-label={`${card.title} - ${card.cta}`}
-                    className={`group relative flex flex-col justify-between rounded-xl border p-5 sm:p-6 shadow-xs transition-all outline-none ${
+                    className={`group relative flex flex-col justify-between rounded-xl border p-5 sm:p-6 shadow-xs transition-shadow outline-none ${
                       card.comingSoon
                         ? 'cursor-default opacity-75'
                         : 'hover:shadow-md focus-visible:ring-2 focus-visible:ring-primary cursor-pointer'

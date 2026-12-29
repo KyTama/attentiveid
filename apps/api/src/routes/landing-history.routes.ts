@@ -1,11 +1,14 @@
 import { Elysia, t } from 'elysia';
+import { LANDING_SECTION_ORDER, type LandingSectionKey } from '@attentiveid/shared';
 import { createRoleGuardPlugin } from '../security/role-guard';
 import { createAdminCapability } from '../services/authorization-capability';
-import type { HeroSection, LandingHistory } from '../services/landing-history';
+import type { HeroSection, LandingHistory, LandingRestoreMode } from '../services/landing-history';
 import type { AuthTokenService, AuthUserRepository } from './auth';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_PENDING = 5;
+const RESTORE_MODES = new Set<LandingRestoreMode>(['draft', 'section_draft', 'publish']);
+const SECTION_KEYS = new Set<string>(LANDING_SECTION_ORDER);
 
 export interface LandingHistoryRoutesDependencies {
     tokenService: Pick<AuthTokenService, 'verifyAccessToken'>;
@@ -25,17 +28,71 @@ export const createLandingHistoryRoutes = (dependencies: LandingHistoryRoutesDep
         return { status: 'error', message };
     };
     const heroOf = async (id: unknown) => (typeof id === 'string' && UUID.test(id) ? history.hero(id) : null);
+    const revisionOf = async (id: unknown) => {
+        if (typeof id !== 'string' || !UUID.test(id)) return null;
+        if (typeof history.revision === 'function') {
+            return history.revision(id);
+        }
+        return null;
+    };
 
     return new Elysia({ name: 'landing-history-routes' })
         .use(roleGuard)
-        .get('/api/admin/landing/history', async ({ set }: any) => {
+        .get('/api/admin/landing/history', async ({ query, set }: any) => {
             set.headers['cache-control'] = 'no-store';
-            return { status: 'success', data: { versions: await history.versions(), schedules: await history.schedules() } };
+            const includeDrafts = query?.includeDrafts === '1' || query?.includeDrafts === 'true';
+            const versions = includeDrafts
+                ? await history.versions({ includeDrafts: true })
+                : await history.versions();
+            return { status: 'success', data: { versions, schedules: await history.schedules() } };
         }, { requireRole: 'admin', detail: { tags: ['Landing CMS'], summary: 'Published versions and scheduled highlights' } })
         .get('/api/admin/landing/history/:id', async ({ params, set }: any) => {
+            if (typeof history.revision === 'function') {
+                const detail = await revisionOf(params.id);
+                return detail
+                    ? { status: 'success', data: { revision: detail.revision, content: detail.content, hero: detail.hero } }
+                    : fail(set, 404, 'Versi ini tidak bisa dibaca.');
+            }
             const hero = await heroOf(params.id);
             return hero ? { status: 'success', data: { hero } } : fail(set, 404, 'Versi ini tidak bisa dibaca.');
-        }, { requireRole: 'admin', detail: { tags: ['Landing CMS'], summary: 'The highlight of one published version' } })
+        }, { requireRole: 'admin', detail: { tags: ['Landing CMS'], summary: 'Full revision snapshot or highlight of one version' } })
+        .post('/api/admin/landing/history/:id/restore', async ({ params, body, set, currentUser }: any) => {
+            if (typeof params.id !== 'string' || !UUID.test(params.id)) {
+                return fail(set, 404, 'Versi ini tidak bisa dibaca.');
+            }
+            const mode = body?.mode;
+            if (typeof mode !== 'string' || !RESTORE_MODES.has(mode as LandingRestoreMode)) {
+                return fail(set, 400, 'Mode pemulihan tidak valid.');
+            }
+            const sectionKey = body?.sectionKey;
+            if (mode === 'section_draft' && (typeof sectionKey !== 'string' || !SECTION_KEYS.has(sectionKey))) {
+                return fail(set, 400, 'Section yang dipilih tidak valid.');
+            }
+            if (typeof history.revision === 'function') {
+                const existing = await history.revision(params.id);
+                if (!existing) return fail(set, 404, 'Versi ini tidak bisa dibaca.');
+            }
+            if (typeof history.restore !== 'function') {
+                return fail(set, 500, 'Layanan pemulihan versi tidak tersedia.');
+            }
+
+            try {
+                const restored = await history.restore(createAdminCapability(currentUser.id), params.id, {
+                    mode: mode as LandingRestoreMode,
+                    ...(mode === 'section_draft' ? { sectionKey: sectionKey as LandingSectionKey } : {}),
+                });
+                return { status: 'success', data: restored };
+            } catch (err: any) {
+                const msg = String(err?.message || '');
+                if (err?.code === '23505' || msg.includes('duplicate key') || msg.includes('unique constraint')) {
+                    return fail(set, 409, 'Terjadi konflik pembaruan draft bersamaan. Silakan coba pulihkan kembali.');
+                }
+                if (msg.includes('not found')) {
+                    return fail(set, 404, 'Versi ini tidak bisa dibaca.');
+                }
+                return fail(set, 400, err?.message || 'Versi ini tidak bisa dipulihkan.');
+            }
+        }, { requireRole: 'admin', body: t.Any(), detail: { tags: ['Landing CMS'], summary: 'Restore a full revision or a single section to draft or publish live' } })
         .post('/api/admin/landing/history/:id/restore-highlight', async ({ params, set, currentUser }: any) => {
             const hero = await heroOf(params.id);
             if (!hero) return fail(set, 404, 'Versi ini tidak bisa dibaca.');

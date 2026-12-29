@@ -2,13 +2,24 @@ import { describe, expect, it } from 'bun:test'
 import {
   ARTICLE_LIFECYCLE_STATES,
   ARTICLE_REVISION_STATES,
+  createDefaultLandingContent,
+  DEFAULT_LANDING_CONTENT,
+  DEFAULT_LANDING_SECTION_ORDER,
+  DEFAULT_OUR_LOCATIONS_SECTION,
   generateSafeCmsId,
+  getDefaultLandingSection,
   getLandingContentMutationErrors,
+  getLandingContentValidationIssues,
   LANDING_REPEATER_BOUNDS,
   LANDING_SECTION_ORDER,
+  type LandingContentMutation,
   MEDIA_LIFECYCLE_STATES,
   normalizeLandingContentMutation,
+  OUR_LOCATIONS_BOUNDS,
   PSYCHOLOGIST_LIFECYCLE_STATES,
+  resolveLandingSectionOrder,
+  stripHiddenHeroParts,
+  trimPublicTestimonials,
   validateArticleDraftMutation,
   validateLandingContentMutation,
   validateMediaMutation,
@@ -27,7 +38,7 @@ const stableItem = (id: string) => ({
   description: localized(`Deskripsi ${id}`, `Description ${id}`),
 })
 
-const validLandingMutation = () => ({
+const validLegacyNineSectionMutation = () => ({
   sections: [
     {
       key: 'hero',
@@ -100,6 +111,13 @@ const validLandingMutation = () => ({
   ],
 })
 
+const validLandingMutation = (): LandingContentMutation => ({
+  sections: [
+    ...validLegacyNineSectionMutation().sections,
+    structuredClone(DEFAULT_OUR_LOCATIONS_SECTION),
+  ] as unknown as LandingContentMutation['sections'],
+})
+
 describe('shared content contracts', () => {
   it('locks the approved landing section order and design-safe repeater bounds', () => {
     expect(LANDING_SECTION_ORDER).toEqual([
@@ -112,6 +130,19 @@ describe('shared content contracts', () => {
       'consultationReassurance',
       'frequentlyAskedQuestions',
       'closingInvitation',
+      'ourLocations',
+    ])
+    expect(DEFAULT_LANDING_SECTION_ORDER).toEqual([
+      'hero',
+      'supportExplorer',
+      'carePromise',
+      'featuredPsychologists',
+      'careJourney',
+      'clientStories',
+      'consultationReassurance',
+      'ourLocations',
+      'frequentlyAskedQuestions',
+      'closingInvitation',
     ])
     expect(LANDING_REPEATER_BOUNDS).toEqual({
       hero: { min: 3, max: 4 },
@@ -120,6 +151,10 @@ describe('shared content contracts', () => {
       careJourney: { min: 3, max: 5 },
       clientStories: { min: 3, max: 500 },
       frequentlyAskedQuestions: { min: 3, max: 10 },
+    })
+    expect(OUR_LOCATIONS_BOUNDS).toEqual({
+      branches: { min: 1, max: 8 },
+      reassurance: { min: 1, max: 4 },
     })
   })
 
@@ -166,7 +201,7 @@ describe('shared content contracts', () => {
   })
 
   it('rejects reordered sections and incomplete bilingual copy', () => {
-    const reordered = validLandingMutation()
+    const reordered: any = validLandingMutation()
     ;[reordered.sections[0], reordered.sections[1]] = [reordered.sections[1]!, reordered.sections[0]!]
 
     const incomplete = validLandingMutation()
@@ -330,6 +365,288 @@ describe('shared content contracts', () => {
     const stillInvalid: any = normalizeLandingContentMutation(normalized)
     expect(getLandingContentMutationErrors(stillInvalid).length).toBeGreaterThan(0)
     expect(generateSafeCmsId('story')).toMatch(/^story-[A-Za-z0-9._-]+$/)
+  })
+
+  it('normalizes a legacy 9-section payload into a valid 10-section payload with ourLocations backfilled at index 9', () => {
+    const legacy: any = validLegacyNineSectionMutation()
+    legacy.sections.reverse()
+
+    const normalized: any = normalizeLandingContentMutation(legacy)
+    expect(normalized.sections).toHaveLength(10)
+    expect(normalized.sections.map((s: any) => s.key)).toEqual([...LANDING_SECTION_ORDER])
+    expect(normalized.sections[9]).toEqual(DEFAULT_OUR_LOCATIONS_SECTION)
+    expect(normalized.sectionOrder).toBeUndefined()
+    expect(validateLandingContentMutation(normalized)).toBe(true)
+  })
+
+  it('provides valid and immutable canonical defaults for all sections', () => {
+    expect(validateLandingContentMutation(DEFAULT_LANDING_CONTENT)).toBe(true)
+    expect(DEFAULT_OUR_LOCATIONS_SECTION.branches.map((b) => b.id)).toEqual(['tbi', 'bsd', 'malang'])
+    expect(DEFAULT_OUR_LOCATIONS_SECTION.reassurance.map((r) => r.id)).toEqual(['privacy', 'access', 'flexibility'])
+
+    const clonedSection = getDefaultLandingSection('ourLocations')
+    clonedSection.branches[0]!.name.id = 'Mutated'
+    expect(DEFAULT_OUR_LOCATIONS_SECTION.branches[0]!.name.id).toBe('Attentive Jakarta (TBI)')
+
+    const clonedLanding = createDefaultLandingContent()
+    clonedLanding.sections[0].headline.id = 'Mutated'
+    expect(DEFAULT_LANDING_CONTENT.sections[0].headline.id).not.toBe('Mutated')
+  })
+
+  it('validates sectionOrder permutations and resolves fallback/incomplete orders', () => {
+    const validOrder = [
+      'hero',
+      'ourLocations',
+      'supportExplorer',
+      'carePromise',
+      'featuredPsychologists',
+      'careJourney',
+      'clientStories',
+      'consultationReassurance',
+      'frequentlyAskedQuestions',
+      'closingInvitation',
+    ] as const
+    expect(validateLandingContentMutation({ ...validLandingMutation(), sectionOrder: [...validOrder] })).toBe(true)
+
+    const duplicateOrder = [...validOrder]
+    duplicateOrder[9] = 'hero'
+    expect(validateLandingContentMutation({ ...validLandingMutation(), sectionOrder: duplicateOrder })).toBe(false)
+
+    const shortOrder = validOrder.slice(0, 9)
+    expect(validateLandingContentMutation({ ...validLandingMutation(), sectionOrder: shortOrder })).toBe(false)
+
+    expect(resolveLandingSectionOrder(null)).toEqual([...DEFAULT_LANDING_SECTION_ORDER])
+    expect(resolveLandingSectionOrder({ sectionOrder: [] })).toEqual([...DEFAULT_LANDING_SECTION_ORDER])
+    expect(resolveLandingSectionOrder({
+      sectionOrder: ['ourLocations', 'unknownKey', 'hero', 'ourLocations'],
+    })).toEqual([
+      'ourLocations',
+      'hero',
+      'supportExplorer',
+      'carePromise',
+      'featuredPsychologists',
+      'careJourney',
+      'clientStories',
+      'consultationReassurance',
+      'frequentlyAskedQuestions',
+      'closingInvitation',
+    ])
+
+    const normalizedWithOrder: any = normalizeLandingContentMutation({
+      ...validLandingMutation(),
+      sectionOrder: ['ourLocations', 'hero'],
+    })
+    expect(normalizedWithOrder.sectionOrder).toEqual([
+      'ourLocations',
+      'hero',
+      'supportExplorer',
+      'carePromise',
+      'featuredPsychologists',
+      'careJourney',
+      'clientStories',
+      'consultationReassurance',
+      'frequentlyAskedQuestions',
+      'closingInvitation',
+    ])
+    expect(validateLandingContentMutation(normalizedWithOrder)).toBe(true)
+
+    const wrapped = {
+      content: {
+        ...normalizedWithOrder,
+      },
+    }
+    const stripped = stripHiddenHeroParts(wrapped)
+    const trimmed = trimPublicTestimonials(stripped)
+    expect(trimmed.content.sectionOrder).toEqual(normalizedWithOrder.sectionOrder)
+    expect(trimmed.content.sections).toHaveLength(10)
+  })
+
+  it('validates and normalizes newly exposed optional fields and ourLocations bounds', () => {
+    const rich: any = validLandingMutation()
+    rich.sections[0].eyebrow = { id: 'Biro Psikologi', en: '' }
+    rich.sections[1].actionLabel = { id: 'Selengkapnya', en: 'Learn more' }
+    rich.sections[1].items[0].actionUrl = '  /our-services#individual  '
+    rich.sections[3].viewAllLabel = { id: 'Lihat semua', en: 'View all' }
+    rich.sections[3].viewAllUrl = '/psychologists'
+    rich.sections[4].stepLabel = { id: 'Langkah', en: 'Step' }
+    rich.sections[4].items[0].points = [{ id: 'Poin 1', en: '' }, { id: '', en: '' }]
+    rich.sections[5].reviewPrompt = { id: 'Bagikan cerita', en: 'Share your story' }
+    rich.sections[5].googleRatingLabel = { id: '5.0 di Google', en: '5.0 on Google' }
+    rich.sections[5].googleActionLabel = { id: 'Lihat ulasan', en: 'See reviews' }
+    rich.sections[5].googleActionUrl = 'https://maps.google.com/?q=attentive'
+    rich.sections[6].primaryCtaUrl = 'https://booking.attentiveid.com/'
+    rich.sections[6].included = [{ id: 'Konsultasi privat', en: 'Private consultation' }]
+    rich.sections[6].onlineTitle = { id: 'Sesi Daring', en: 'Online Session' }
+    rich.sections[6].onlineDescription = { id: 'Dari mana saja', en: 'From anywhere' }
+    rich.sections[6].offlineTitle = { id: 'Tatap Muka', en: 'In-Person' }
+    rich.sections[6].offlineDescription = { id: 'Di klinik kami', en: 'At our clinics' }
+    rich.sections[6].imageCaption = { id: 'Keterangan', en: 'Caption' }
+    rich.sections[8].bookingCta = { id: 'Booking Sekarang', en: 'Book Now' }
+    rich.sections[8].bookingCtaUrl = 'https://booking.attentiveid.com/'
+    rich.sections[8].primaryCtaUrl = '/psychologists'
+    rich.sections[8].contactUrl = 'https://wa.me/6285156410912'
+
+    const normalized: any = normalizeLandingContentMutation(rich)
+    expect(validateLandingContentMutation(normalized)).toBe(true)
+    expect(normalized.sections[0].eyebrow).toEqual({ id: 'Biro Psikologi', en: 'Biro Psikologi' })
+    expect(normalized.sections[1].items[0].actionUrl).toBe('/our-services#individual')
+    expect(normalized.sections[4].items[0].points).toEqual([{ id: 'Poin 1', en: 'Poin 1' }])
+    expect(normalized.sections[6].included).toEqual([{ id: 'Konsultasi privat', en: 'Private consultation' }])
+    expect(normalized.sections[8].bookingCta).toEqual({ id: 'Booking Sekarang', en: 'Book Now' })
+
+    // Empty included array is omitted so minItems: 1 is respected
+    rich.sections[6].included = [{ id: '', en: '' }]
+    const omittedEmptyIncluded: any = normalizeLandingContentMutation(rich)
+    expect(omittedEmptyIncluded.sections[6].included).toBeUndefined()
+    expect(validateLandingContentMutation(omittedEmptyIncluded)).toBe(true)
+
+    // ourLocations bounds & ordering constraints
+    const emptyBranches: any = validLandingMutation()
+    emptyBranches.sections[9].branches = []
+    expect(validateLandingContentMutation(emptyBranches)).toBe(false)
+
+    const duplicateBranchId: any = validLandingMutation()
+    duplicateBranchId.sections[9].branches[1].id = duplicateBranchId.sections[9].branches[0].id
+    expect(validateLandingContentMutation(duplicateBranchId)).toBe(false)
+
+    const badBranchPosition: any = validLandingMutation()
+    badBranchPosition.sections[9].branches[1].position = 9
+    expect(validateLandingContentMutation(badBranchPosition)).toBe(false)
+
+    const emptyReassurance: any = validLandingMutation()
+    emptyReassurance.sections[9].reassurance = []
+    expect(validateLandingContentMutation(emptyReassurance)).toBe(false)
+  })
+
+  it('maps validation failures into structured CmsValidationIssue metadata while preserving legacy string errors', () => {
+    const invalid: any = validLandingMutation()
+    invalid.sectionOrder = [...DEFAULT_LANDING_SECTION_ORDER]
+    invalid.sectionOrder[2] = 'hero'
+    invalid.sections[0].headline.en = ''
+    invalid.sections[0].slideItems = [
+      {
+        id: 'slide-1',
+        tag: localized('Tag', 'Tag'),
+        headline: localized('Judul', 'Title'),
+        description: localized('Desk', 'Desc'),
+        primaryCta: localized('CTA 1', 'CTA 1'),
+        secondaryCta: localized('CTA 2', 'CTA 2'),
+      },
+      {
+        id: 'slide-2',
+        tag: localized('Tag 2', 'Tag 2'),
+        headline: { id: 'Judul 2', en: '' },
+        description: localized('Desk 2', 'Desc 2'),
+        primaryCta: localized('CTA 1', 'CTA 1'),
+        secondaryCta: localized('CTA 2', 'CTA 2'),
+      },
+    ]
+    invalid.sections[0].campaigns = {
+      eyebrow: localized('Promo', 'Promo'),
+      description: localized('Desk', 'Desc'),
+      cards: [
+        {
+          id: 'card-1',
+          badge: localized('Baru', 'New'),
+          title: { id: '', en: 'Card EN' },
+          description: localized('Desk', 'Desc'),
+          cta: localized('Cek', 'Check'),
+        },
+      ],
+    }
+    invalid.sections[0].items[0].title.en = ''
+    invalid.sections[4].items[0].points = [localized('Ok', 'Ok'), { id: 'Poin', en: '' }]
+    invalid.sections[6].price.en = ''
+    invalid.sections[9].branches[1].name.id = ''
+    invalid.sections[9].branches[1].id = ''
+
+    const issues = getLandingContentValidationIssues(invalid)
+    expect(issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          path: '/sections/0/headline/en',
+          sectionKey: 'hero',
+          heroSubTab: 'copy',
+          fieldPath: 'headline',
+          locale: 'en',
+        }),
+        expect.objectContaining({
+          path: '/sections/0/slideItems/1/headline/en',
+          sectionKey: 'hero',
+          heroSubTab: 'slides',
+          fieldPath: 'slideItems.1.headline',
+          itemIndex: 1,
+          locale: 'en',
+        }),
+        expect.objectContaining({
+          path: '/sections/0/campaigns/cards/0/title/id',
+          sectionKey: 'hero',
+          heroSubTab: 'campaigns',
+          fieldPath: 'campaigns.cards.0.title',
+          itemIndex: 0,
+          locale: 'id',
+        }),
+        expect.objectContaining({
+          path: '/sections/0/items/0/title/en',
+          sectionKey: 'hero',
+          heroSubTab: 'metrics',
+          fieldPath: 'items.0.title',
+          itemIndex: 0,
+          locale: 'en',
+        }),
+        expect.objectContaining({
+          path: '/sections/4/items/0/points/1/en',
+          sectionKey: 'careJourney',
+          fieldPath: 'items.0.points.1',
+          itemIndex: 0,
+          locale: 'en',
+        }),
+        expect.objectContaining({
+          path: '/sections/6/price/en',
+          sectionKey: 'consultationReassurance',
+          fieldPath: 'price',
+          locale: 'en',
+        }),
+        expect.objectContaining({
+          path: '/sections/9/branches/1/name/id',
+          sectionKey: 'ourLocations',
+          fieldPath: 'branches.1.name',
+          itemIndex: 1,
+          locale: 'id',
+        }),
+        expect.objectContaining({
+          path: '/sections/9/branches/1/id',
+          sectionKey: 'ourLocations',
+          fieldPath: 'branches.1.id',
+          itemIndex: 1,
+        }),
+        expect.objectContaining({
+          path: '/sectionOrder',
+          sectionKey: null,
+          fieldPath: 'sectionOrder',
+        }),
+      ]),
+    )
+
+    const legacyErrors = getLandingContentMutationErrors(invalid)
+    expect(legacyErrors.some((msg) => msg.startsWith("Field 'sections.0.headline.en':"))).toBe(true)
+    expect(legacyErrors.some((msg) => msg.startsWith("Field 'sectionOrder':"))).toBe(true)
+
+    const badOrder: any = validLandingMutation()
+    badOrder.sections[9].branches[1].position = 5
+    const orderIssues = getLandingContentValidationIssues(badOrder)
+    expect(orderIssues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          path: '/sections/9/branches',
+          sectionKey: 'ourLocations',
+          fieldPath: 'branches',
+        }),
+      ]),
+    )
+    expect(getLandingContentMutationErrors(badOrder)).toContain(
+      "Section 'ourLocations': urutan cabang atau ID cabang tidak valid.",
+    )
   })
 
   it('keeps the shared contract runtime neutral and provider neutral', async () => {

@@ -19,11 +19,17 @@ export function FrequentlyAskedQuestions() {
       .map((item) => ({ id: item.id, question: item.title[managed.locale], answer: item.description[managed.locale] }))
     : (t('homepage.faq.items', { returnObjects: true }) as FaqItem[]).map((item, index) => ({ ...item, id: `faq-${index}` }))
   const [openIndex, setOpenIndex] = useState<number | null>(0)
+  const eyebrow = managed?.section.eyebrow?.[managed.locale]
 
   return (
     <section className="deferred-section bg-white px-5 py-20 lg:px-8 lg:py-28" id="faq">
       <div className="mx-auto grid max-w-7xl gap-12 lg:grid-cols-[0.9fr_1.1fr]">
         <div className="min-w-0">
+          {eyebrow && (
+            <p className="mb-3 text-xs font-bold uppercase tracking-[0.18em] text-[#946a22]">
+              {eyebrow}
+            </p>
+          )}
           <h2 className="max-w-lg text-balance text-3xl font-bold tracking-tight text-secondary sm:text-4xl lg:text-5xl">{managed?.section.headline[managed.locale] ?? t('homepage.faq.title')}</h2>
           <p className="mt-4 max-w-md text-base leading-relaxed font-[450] text-secondary sm:text-lg">{managed?.section.description[managed.locale] ?? t('homepage.faq.description')}</p>
           {(() => {

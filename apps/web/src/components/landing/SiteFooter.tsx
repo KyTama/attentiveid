@@ -1,7 +1,13 @@
 import { ExternalLink, Instagram, Linkedin, Mail, MessageCircle } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router-dom'
-import { clinicBranches, defaultContactMessage } from '@/data/contact'
+import { defaultContactMessage } from '@/data/contact'
+import {
+  isExternalCmsHref,
+  isHttpExternalCmsHref,
+  sanitizeCmsHref,
+} from '@/features/content/safe-cms-url'
+import { usePublishedLocationsBranches } from '@/features/content/use-published-locations'
 import { useSiteSettings } from '@/features/site-settings/use-site-settings'
 import { SiteLink } from './SiteLink'
 
@@ -11,6 +17,7 @@ export function SiteFooter() {
   const text = (label: { id: string; en: string }) => (isEnglish ? label.en || label.id : label.id)
   const { footer } = useSiteSettings().headerFooter
   const { pathname } = useLocation()
+  const branches = usePublishedLocationsBranches()
   const whatsappUrl = `https://wa.me/${footer.whatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent(defaultContactMessage)}`
 
   return (
@@ -42,16 +49,21 @@ export function SiteFooter() {
             {text(footer.locationsHeading)}
           </h2>
           <div className="mt-3 grid gap-1.5 text-xs font-medium text-white/80">
-            {clinicBranches.map((branch) => {
+            {branches.map((branch) => {
               const isOpeningSoon = branch.status === 'opening_soon'
               const displayName = branch.name.replace(/^Attentive\s+/, '')
+              const rawMapsUrl = branch.mapsUrl?.trim()
+              const safeMapsUrl = rawMapsUrl ? sanitizeCmsHref(rawMapsUrl, '/#locations') : null
+              const href = !isOpeningSoon && safeMapsUrl ? safeMapsUrl : '/#locations'
+              const external = isExternalCmsHref(href)
+              const httpExternal = isHttpExternalCmsHref(href)
               return (
                 <a
                   key={branch.id}
                   className="inline-flex min-h-7 items-center gap-1.5 hover:text-white"
-                  href={branch.mapsUrl && !isOpeningSoon ? branch.mapsUrl : '/#locations'}
-                  rel={branch.mapsUrl && !isOpeningSoon ? 'noopener noreferrer' : undefined}
-                  target={branch.mapsUrl && !isOpeningSoon ? '_blank' : undefined}
+                  href={href}
+                  rel={external && httpExternal ? 'noopener noreferrer' : undefined}
+                  target={external && httpExternal ? '_blank' : undefined}
                 >
                   <span className="hover:underline">{displayName}</span>
                   {isOpeningSoon ? (

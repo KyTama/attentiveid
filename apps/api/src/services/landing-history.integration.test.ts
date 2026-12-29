@@ -71,4 +71,34 @@ describeIntegration('homepage history and scheduled highlight', () => {
         expect(await history.runDue(admin, new Date(Date.now() + 7_200_000))).toBe(0);
         expect(heroOf((await live()).content).headline.id).not.toBe('Never');
     });
+
+    test('includes drafts when requested, reads full revision detail, and restores section or full revision', async () => {
+        const start = (await live()).content;
+        await transitions.saveAndPublishLandingContent(admin, withHeadline(start, 'Base Hero', 'Base FAQ') as never);
+        const baseId = (await history.versions()).find((v) => v.current)!.id;
+
+        const draft = await transitions.createLandingDraft(admin, withHeadline(start, 'Draft Hero 2', 'Draft FAQ 2') as never);
+        const publishedOnly = await history.versions();
+        expect(publishedOnly.some((v) => v.id === draft.id)).toBe(false);
+
+        const withDrafts = await history.versions({ includeDrafts: true });
+        expect(withDrafts.find((v) => v.id === draft.id)).toMatchObject({
+            status: 'draft',
+            publishedAt: null,
+            isActiveDraft: true,
+        });
+
+        const detail = await history.revision!(draft.id);
+        expect(detail?.revision.id).toBe(draft.id);
+        expect(detail?.content.sections).toHaveLength(10);
+
+        await history.restore!(admin, baseId, { mode: 'section_draft', sectionKey: 'frequentlyAskedQuestions' });
+        const restoredDraft = (await repository.getDraftOrPublished())!;
+        expect(heroOf(restoredDraft).headline.id).toBe('Draft Hero 2');
+        expect(faq(restoredDraft)).toBe('Base FAQ');
+
+        await history.restore!(admin, baseId, { mode: 'publish' });
+        const restoredLive = (await live()).content;
+        expect(heroOf(restoredLive).headline.id).toBe('Base Hero');
+    });
 });

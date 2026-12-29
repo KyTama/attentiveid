@@ -1,9 +1,15 @@
 import { describe, expect, test } from 'bun:test';
-import { validateLandingContentMutation, type LandingContentMutation } from '@attentiveid/shared';
+import {
+    DEFAULT_LANDING_CONTENT,
+    getDefaultLandingSection,
+    validateLandingContentMutation,
+    type LandingContentMutation
+} from '@attentiveid/shared';
 import {
     createLandingContentRepository,
     decodeHeroExtraPayload,
     mapLandingSectionMutation,
+    toProjection,
     type LandingContentSource,
     type LandingRevisionProjection
 } from './landing-content.repository';
@@ -119,7 +125,8 @@ const landingContent: LandingContentMutation = {
             description: localized('Closing description'),
             primaryCta: localized('Contact'),
             contact: localized('WhatsApp')
-        }
+        },
+        getDefaultLandingSection('ourLocations')
     ]
 };
 
@@ -243,7 +250,7 @@ describe('content repositories', () => {
                     }
                 },
                 ...landingContent.sections.slice(1)
-            ]
+            ] as LandingContentMutation['sections']
         };
         expect(validateLandingContentMutation(contentWithZeroCards)).toBe(true);
     });
@@ -407,7 +414,7 @@ describe('content repositories', () => {
                           ],
                       }
                     : section
-            ),
+            ) as LandingContentMutation['sections'],
         };
 
         expect(validateLandingContentMutation(mutation)).toBe(true);
@@ -419,5 +426,185 @@ describe('content repositories', () => {
         expect(decodedExtra.slideItems).toHaveLength(1);
         expect((decodedExtra.slideItems as Array<Record<string, unknown>>)[0]?.visible).toBe(false);
         expect((decodedExtra.slideItems as Array<Record<string, unknown>>)[0]?.primaryCtaUrl).toBe('');
+    });
+
+    test('round-trips sectionOrder, structured extra fields, and ourLocations branch media through Drizzle projection', () => {
+        const richContent: LandingContentMutation = {
+            ...structuredClone(DEFAULT_LANDING_CONTENT),
+            sectionOrder: [
+                'hero',
+                'supportExplorer',
+                'carePromise',
+                'featuredPsychologists',
+                'careJourney',
+                'clientStories',
+                'ourLocations',
+                'consultationReassurance',
+                'frequentlyAskedQuestions',
+                'closingInvitation'
+            ]
+        };
+
+        richContent.sections[1] = {
+            ...richContent.sections[1],
+            eyebrow: localized('Layanan'),
+            actionLabel: localized('Detail Layanan'),
+            items: richContent.sections[1].items.map((item, idx) => ({
+                ...item,
+                actionUrl: `/layanan/${idx}`
+            }))
+        };
+        richContent.sections[3] = {
+            ...richContent.sections[3],
+            viewAllLabel: localized('Lihat Semua Psikolog'),
+            viewAllUrl: '/psikolog'
+        };
+        richContent.sections[4] = {
+            ...richContent.sections[4],
+            stepLabel: localized('Langkah'),
+            items: richContent.sections[4].items.map((item, idx) => ({
+                ...item,
+                points: [localized(`Poin ${idx}.1`), localized(`Poin ${idx}.2`)]
+            }))
+        };
+        richContent.sections[5] = {
+            ...richContent.sections[5],
+            reviewPrompt: localized('Bagaimana pengalamanmu?'),
+            googleRatingLabel: localized('5.0 di Google'),
+            googleActionLabel: localized('Beri Ulasan'),
+            googleActionUrl: 'https://g.page/r/attentive'
+        };
+        richContent.sections[6] = {
+            ...richContent.sections[6],
+            primaryCtaUrl: '/booking',
+            included: [localized('Sesi 60 menit')],
+            onlineTitle: localized('Online'),
+            onlineDescription: localized('Video aman'),
+            offlineTitle: localized('Tatap Muka'),
+            offlineDescription: localized('Ruang privat'),
+            imageCaption: localized('Ruang konsultasi nyaman')
+        };
+        richContent.sections[8] = {
+            ...richContent.sections[8],
+            bookingCta: localized('Mulai Booking'),
+            bookingCtaUrl: 'https://booking.attentiveid.com',
+            primaryCtaUrl: '/booking',
+            contactUrl: 'https://wa.me/6285156410912'
+        };
+
+        const mappedSections = richContent.sections.map((section, position) => mapLandingSectionMutation(section, position));
+        const dbRow = {
+            id: 'rev-rich-1',
+            aggregateId: 'agg-1',
+            revisionNumber: 5,
+            basedOnRevisionId: null,
+            status: 'published' as const,
+            sectionOrder: richContent.sectionOrder,
+            createdAt: '2026-10-01T00:00:00.000Z',
+            publishedAt: '2026-10-01T01:00:00.000Z',
+            sections: mappedSections.map((mapped) => ({
+                key: mapped.section.key,
+                position: mapped.section.position,
+                visible: mapped.section.visible,
+                extra: mapped.section.extra,
+                translations: mapped.translations,
+                items: mapped.items.map((item) => ({
+                    id: item.id,
+                    position: item.position,
+                    translations: item.translations
+                }))
+            })),
+            mediaAttachments: [
+                {
+                    role: 'ourLocations_branch',
+                    position: 0,
+                    detachedAt: null,
+                    mediaObject: {
+                        id: 'media-branch-0',
+                        objectKey: 'media/landing/jakarta-v2.webp',
+                        publicUrl: null,
+                        width: 1200,
+                        height: 800,
+                        altId: 'Cabang Jakarta Terbaru',
+                        altEn: 'Latest Jakarta Branch'
+                    }
+                }
+            ]
+        };
+
+        const projected = toProjection(dbRow);
+        expect(projected).not.toBeNull();
+        expect(projected!.content.sectionOrder).toEqual(richContent.sectionOrder);
+        expect(projected!.content.sections[1].eyebrow).toEqual(localized('Layanan'));
+        expect(projected!.content.sections[1].actionLabel).toEqual(localized('Detail Layanan'));
+        expect(projected!.content.sections[1].items[0]?.actionUrl).toBe('/layanan/0');
+        expect(projected!.content.sections[3].viewAllUrl).toBe('/psikolog');
+        expect(projected!.content.sections[4].stepLabel).toEqual(localized('Langkah'));
+        expect(projected!.content.sections[4].items[0]?.points).toEqual([localized('Poin 0.1'), localized('Poin 0.2')]);
+        expect(projected!.content.sections[5].googleActionUrl).toBe('https://g.page/r/attentive');
+        expect(projected!.content.sections[6].included).toEqual([localized('Sesi 60 menit')]);
+        expect(projected!.content.sections[6].imageCaption).toEqual(localized('Ruang konsultasi nyaman'));
+        expect(projected!.content.sections[8].bookingCtaUrl).toBe('https://booking.attentiveid.com');
+        expect(projected!.content.sections[9].branches[0]?.media?.reference).toBe('media/landing/jakarta-v2.webp');
+    });
+
+    test('hydrates legacy 9-row DB revisions with default ourLocations while still rejecting corrupted rows', () => {
+        const legacyNine = landingContent.sections.slice(0, 9);
+        const mappedNine = legacyNine.map((section, position) => mapLandingSectionMutation(section, position));
+
+        const legacyProjection = toProjection({
+            id: 'rev-legacy-9',
+            aggregateId: 'agg-1',
+            revisionNumber: 1,
+            basedOnRevisionId: null,
+            status: 'published',
+            sectionOrder: null,
+            createdAt: '2026-09-01T00:00:00.000Z',
+            publishedAt: '2026-09-01T01:00:00.000Z',
+            sections: mappedNine.map((mapped) => ({
+                key: mapped.section.key,
+                position: mapped.section.position,
+                visible: mapped.section.visible,
+                extra: mapped.section.extra,
+                translations: mapped.translations,
+                items: mapped.items.map((item) => ({
+                    id: item.id,
+                    position: item.position,
+                    translations: item.translations
+                }))
+            })),
+            mediaAttachments: []
+        });
+
+        expect(legacyProjection).not.toBeNull();
+        expect(legacyProjection!.content.sections).toHaveLength(10);
+        expect(legacyProjection!.content.sections[9]?.key).toBe('ourLocations');
+
+        // Corrupted row: fewer than 3 items on hero repeater must still return null
+        const corruptedSections = mappedNine.map((mapped, index) => ({
+            key: mapped.section.key,
+            position: mapped.section.position,
+            visible: mapped.section.visible,
+            extra: mapped.section.extra,
+            translations: mapped.translations,
+            items: (index === 0 ? mapped.items.slice(0, 2) : mapped.items).map((item) => ({
+                id: item.id,
+                position: item.position,
+                translations: item.translations
+            }))
+        }));
+
+        expect(toProjection({
+            id: 'rev-corrupted',
+            aggregateId: 'agg-1',
+            revisionNumber: 2,
+            basedOnRevisionId: null,
+            status: 'published',
+            sectionOrder: null,
+            createdAt: '2026-09-02T00:00:00.000Z',
+            publishedAt: '2026-09-02T01:00:00.000Z',
+            sections: corruptedSections,
+            mediaAttachments: []
+        })).toBeNull();
     });
 });

@@ -31,8 +31,10 @@ describe('landing seed bootstrap', () => {
         expect(database.calls).toBe(1);
         expect(database.publishedContent).toEqual(landingSeedContent);
         expect(validateLandingContentMutation(database.publishedContent)).toBe(true);
+        expect(landingSeedContent.sections).toHaveLength(10);
         expect(landingSeedContent.sections[0].items).toHaveLength(4);
         expect(landingSeedContent.sections[6].price).toEqual({ id: 'Rp 250.000', en: 'IDR 250,000' });
+        expect(landingSeedContent.sections[9].key).toBe('ourLocations');
     });
 
     test('is repeatable and preserves an existing published revision or active draft', async () => {

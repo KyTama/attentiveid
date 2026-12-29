@@ -2,7 +2,11 @@ import { afterAll, describe, expect, it } from 'bun:test'
 import fs from 'fs'
 import path from 'path'
 import { Elysia } from 'elysia'
-import type { UserDto } from '@attentiveid/shared'
+import {
+  DEFAULT_LANDING_CONTENT,
+  getDefaultLandingSection,
+  type UserDto,
+} from '@attentiveid/shared'
 import { createTokenService } from '../security/token-service'
 import { createLandingCmsRoutes } from './landing-cms'
 
@@ -172,7 +176,20 @@ describe('landing CMS API routes (/api/admin/landing)', () => {
         { key: 'clientStories', visible: true, headline: localized('Stories'), description: localized('Stories description'), items: repeater('stories') },
         { key: 'consultationReassurance', visible: true, headline: localized('Reassurance'), description: localized('Reassurance description'), sessionLabel: localized('Session label'), price: localized('Price'), priceUnit: localized('Price unit'), primaryCta: localized('Ask about pricing') },
         { key: 'frequentlyAskedQuestions', visible: true, headline: localized('FAQ'), description: localized('FAQ description'), items: repeater('faq') },
-        { key: 'closingInvitation', visible: true, headline: localized('Closing'), description: localized('Closing description'), primaryCta: localized('Contact'), contact: localized('WhatsApp') }
+        { key: 'closingInvitation', visible: true, headline: localized('Closing'), description: localized('Closing description'), primaryCta: localized('Contact'), contact: localized('WhatsApp') },
+        getDefaultLandingSection('ourLocations')
+      ],
+      sectionOrder: [
+        'hero',
+        'supportExplorer',
+        'carePromise',
+        'featuredPsychologists',
+        'careJourney',
+        'clientStories',
+        'ourLocations',
+        'consultationReassurance',
+        'frequentlyAskedQuestions',
+        'closingInvitation'
       ]
     };
 
@@ -227,11 +244,12 @@ describe('landing CMS API routes (/api/admin/landing)', () => {
     const json = await res.json()
     expect(json.status).toBe('badRequest')
     expect(Array.isArray(json.errors)).toBe(true)
+    expect(Array.isArray(json.issues)).toBe(true)
     expect(draftCreated).toBe(false)
     expect(publishCalled).toBe(false)
   })
 
-  it('PUT /api/admin/landing/draft returns structured 400 field errors on invalid input', async () => {
+  it('PUT /api/admin/landing/draft returns structured 400 field errors and issues on invalid input', async () => {
     const appWithDraft = new Elysia().use(
       createLandingCmsRoutes({
         tokenService,
@@ -240,6 +258,8 @@ describe('landing CMS API routes (/api/admin/landing)', () => {
       })
     )
     const { accessToken } = tokenService.issueAccessToken(adminUser)
+    const invalidPayload = structuredClone(DEFAULT_LANDING_CONTENT)
+    invalidPayload.sections[0].headline.id = ''
     const res = await appWithDraft.handle(
       new Request('http://localhost/api/admin/landing/draft', {
         method: 'PUT',
@@ -247,7 +267,7 @@ describe('landing CMS API routes (/api/admin/landing)', () => {
           Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ sections: [] }),
+        body: JSON.stringify(invalidPayload),
       })
     )
     expect(res.status).toBe(400)
@@ -255,6 +275,49 @@ describe('landing CMS API routes (/api/admin/landing)', () => {
     expect(json.status).toBe('badRequest')
     expect(json.message).toContain('Validasi gagal')
     expect(Array.isArray(json.errors)).toBe(true)
+    expect(Array.isArray(json.issues)).toBe(true)
+    expect(json.issues[0]).toMatchObject({
+      sectionKey: 'hero',
+      heroSubTab: 'copy',
+      fieldPath: 'headline',
+      locale: 'id',
+    })
+  })
+
+  it('POST /api/admin/landing/preview returns structured 400 issues on invalid payload', async () => {
+    const appWithPreview = new Elysia().use(
+      createLandingCmsRoutes({
+        tokenService,
+        userRepository,
+        db: mockDb,
+        previewCapabilities: {
+          issue: async () => ({ token: 'unused', expiresAt: '2026-11-13T13:00:00.000Z' }),
+        },
+      })
+    )
+    const { accessToken } = tokenService.issueAccessToken(adminUser)
+    const invalidPayload = structuredClone(DEFAULT_LANDING_CONTENT)
+    invalidPayload.sections[9].branches[0]!.name.en = ''
+    const res = await appWithPreview.handle(
+      new Request('http://localhost/api/admin/landing/preview', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(invalidPayload),
+      })
+    )
+    expect(res.status).toBe(400)
+    const json = await res.json()
+    expect(json.status).toBe('badRequest')
+    expect(Array.isArray(json.issues)).toBe(true)
+    expect(json.issues[0]).toMatchObject({
+      sectionKey: 'ourLocations',
+      fieldPath: 'branches.0.name',
+      itemIndex: 0,
+      locale: 'en',
+    })
   })
 
   it('POST /api/admin/landing/preview saves draft and issues capability token for admin', async () => {
@@ -298,6 +361,7 @@ describe('landing CMS API routes (/api/admin/landing)', () => {
         { key: 'consultationReassurance', visible: true, headline: localized('Reassurance'), description: localized('Reassurance desc'), sessionLabel: localized('Session'), price: localized('Price'), priceUnit: localized('Unit'), primaryCta: localized('Book') },
         { key: 'frequentlyAskedQuestions', visible: true, headline: localized('FAQ'), description: localized('FAQ desc'), items: repeater('faq') },
         { key: 'closingInvitation', visible: true, headline: localized('Closing'), description: localized('Closing desc'), primaryCta: localized('Contact'), contact: localized('WhatsApp') },
+        getDefaultLandingSection('ourLocations'),
       ],
     }
 
@@ -352,7 +416,20 @@ describe('landing CMS API routes (/api/admin/landing)', () => {
         { key: 'clientStories', visible: true, headline: localized('Stories'), description: localized('Stories description'), items: repeater('stories') },
         { key: 'consultationReassurance', visible: true, headline: localized('Reassurance'), description: localized('Reassurance description'), sessionLabel: localized('Session label'), price: localized('Price'), priceUnit: localized('Price unit'), primaryCta: localized('Ask about pricing') },
         { key: 'frequentlyAskedQuestions', visible: true, headline: localized('FAQ'), description: localized('FAQ description'), items: repeater('faq') },
-        { key: 'closingInvitation', visible: true, headline: localized('Closing'), description: localized('Closing description'), primaryCta: localized('Contact'), contact: localized('WhatsApp') }
+        { key: 'closingInvitation', visible: true, headline: localized('Closing'), description: localized('Closing description'), primaryCta: localized('Contact'), contact: localized('WhatsApp') },
+        getDefaultLandingSection('ourLocations')
+      ],
+      sectionOrder: [
+        'hero',
+        'supportExplorer',
+        'carePromise',
+        'featuredPsychologists',
+        'careJourney',
+        'clientStories',
+        'ourLocations',
+        'consultationReassurance',
+        'frequentlyAskedQuestions',
+        'closingInvitation'
       ]
     };
 
@@ -496,6 +573,7 @@ describe('landing CMS API routes (/api/admin/landing)', () => {
         { key: 'consultationReassurance', visible: true, headline: localized('Reassurance'), description: localized('Reassurance desc'), sessionLabel: localized('Session'), price: localized('Price'), priceUnit: localized('Unit'), primaryCta: localized('Book') },
         { key: 'frequentlyAskedQuestions', visible: true, headline: localized('FAQ'), description: localized('FAQ desc'), items: repeater('faq') },
         { key: 'closingInvitation', visible: true, headline: localized('Closing'), description: localized('Closing desc'), primaryCta: localized('Contact'), contact: localized('WhatsApp') },
+        getDefaultLandingSection('ourLocations'),
       ],
     }
 

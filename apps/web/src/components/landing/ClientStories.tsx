@@ -1,10 +1,16 @@
 import { motion } from 'framer-motion'
 import { ArrowUpRight, ShieldCheck, Star } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
 import { homepageTestimonials } from '@attentiveid/shared'
 import { contact } from '@/data/contact'
 import { INTERACTIVE_SPRING } from '@/lib/motion'
-import { useLandingSection } from '@/features/content/landing-content-context'
+import {
+  isExternalCmsHref,
+  isHttpExternalCmsHref,
+  sanitizeCmsHref,
+  useLandingSection,
+} from '@/features/content/landing-content-context'
 
 interface TestimonialItem {
   content: string
@@ -17,8 +23,17 @@ export function ClientStories() {
     ? homepageTestimonials(managed.section)
       .map((item) => ({ id: item.id, name: item.title[managed.locale], content: item.description[managed.locale] }))
     : (t('testimonials', { returnObjects: true }) as TestimonialItem[]).map((item, index) => ({ ...item, id: `story-${index}` }))
+  const eyebrow = managed?.section.eyebrow?.[managed.locale] ?? t('homepage.stories.eyebrow', 'Ulasan & Pengalaman Klien')
   const title = managed?.section.headline[managed.locale] ?? t('homepage.stories.title')
   const description = managed?.section.description[managed.locale] ?? t('homepage.stories.description')
+  const reviewPrompt = managed?.section.reviewPrompt?.[managed.locale] ?? t('homepage.stories.reviewPrompt')
+  const googleRatingLabel = managed?.section.googleRatingLabel?.[managed.locale] ?? t('homepage.stories.googleRating')
+  const googleActionLabel = managed?.section.googleActionLabel?.[managed.locale] ?? t('homepage.stories.googleAction')
+  const googleActionUrl = sanitizeCmsHref(managed?.section.googleActionUrl, contact.location.reviewsUrl)
+  const googleActionIsExternal = isExternalCmsHref(googleActionUrl)
+  const googleActionIsHttp = isHttpExternalCmsHref(googleActionUrl)
+  const googleActionClassName =
+    'inline-flex min-h-12 items-center justify-center gap-3 rounded-md bg-secondary px-6 py-4 text-sm font-semibold text-white outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2'
 
   // Repeat testimonials for seamless infinite marquee loop (bicarakan.id concept)
   const repeatCount = testimonials.length <= 3 ? 4 : 2
@@ -33,26 +48,35 @@ export function ClientStories() {
             <p className="mt-4 max-w-2xl text-base leading-relaxed font-[450] text-secondary sm:text-lg">{description}</p>
           </div>
           <div className="border-t border-primary/70 pt-6 lg:border-l lg:border-t-0 lg:pl-10 lg:pt-0">
-            <p className="max-w-2xl text-base leading-relaxed font-[450] text-secondary">{t('homepage.stories.reviewPrompt')}</p>
+            <p className="max-w-2xl text-base leading-relaxed font-[450] text-secondary">{reviewPrompt}</p>
             <div className="mt-7 flex flex-wrap items-center gap-5 lg:justify-between">
-              <div className="flex items-center gap-2 text-sm font-semibold text-secondary" aria-label={t('homepage.stories.googleRating')}>
+              <div className="flex items-center gap-2 text-sm font-semibold text-secondary" aria-label={googleRatingLabel}>
                 <span className="flex gap-1 text-[#946a22]" aria-hidden="true">
                   {Array.from({ length: 5 }, (_, starIndex) => <Star fill="currentColor" key={starIndex} size={16} />)}
                 </span>
-                {t('homepage.stories.googleRating')}
+                {googleRatingLabel}
               </div>
-              <motion.a
-                className="inline-flex min-h-12 items-center justify-center gap-3 rounded-md bg-secondary px-6 py-4 text-sm font-semibold text-white outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-                href={contact.location.reviewsUrl}
-                rel="noopener noreferrer"
-                target="_blank"
-                transition={INTERACTIVE_SPRING}
-                whileHover={{ y: -3 }}
-                whileTap={{ scale: 0.98 }}
-              >
-                {t('homepage.stories.googleAction')}
-                <ArrowUpRight aria-hidden="true" size={18} />
-              </motion.a>
+              {googleActionIsExternal || googleActionUrl.startsWith('#') ? (
+                <motion.a
+                  className={googleActionClassName}
+                  href={googleActionUrl}
+                  rel={googleActionIsHttp ? 'noopener noreferrer' : undefined}
+                  target={googleActionIsHttp ? '_blank' : undefined}
+                  transition={INTERACTIVE_SPRING}
+                  whileHover={{ y: -3 }}
+                  whileTap={{ scale: 0.98 }}
+                >
+                  {googleActionLabel}
+                  <ArrowUpRight aria-hidden="true" size={18} />
+                </motion.a>
+              ) : (
+                <motion.div transition={INTERACTIVE_SPRING} whileHover={{ y: -3 }} whileTap={{ scale: 0.98 }}>
+                  <Link className={googleActionClassName} to={googleActionUrl}>
+                    {googleActionLabel}
+                    <ArrowUpRight aria-hidden="true" size={18} />
+                  </Link>
+                </motion.div>
+              )}
             </div>
           </div>
         </div>
@@ -61,7 +85,7 @@ export function ClientStories() {
         {testimonials.length > 0 && <div className="mt-14 relative">
           <div className="mb-3 flex items-center justify-between text-xs text-secondary/60">
             <span className="font-semibold uppercase tracking-wider text-[11px] text-[#946a22]">
-              {t('homepage.stories.eyebrow', 'Ulasan & Pengalaman Klien')}
+              {eyebrow}
             </span>
             <span className="hidden sm:inline-block text-[11px]">
               {t('homepage.stories.pauseHint', '💡 Arahkan kursor / sentuh untuk menjeda ulasan')}
@@ -77,7 +101,7 @@ export function ClientStories() {
                 return (
                   <figure
                     key={`${testimonial.id}-${idx}`}
-                    className="w-[320px] sm:w-[380px] shrink-0 flex flex-col justify-between rounded-2xl border border-secondary/10 bg-white p-6 sm:p-7 shadow-2xs hover:shadow-lg transition-all select-none"
+                    className="w-[320px] sm:w-[380px] shrink-0 flex flex-col justify-between rounded-2xl border border-secondary/10 bg-white p-6 sm:p-7 shadow-2xs hover:shadow-lg transition-shadow select-none"
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">

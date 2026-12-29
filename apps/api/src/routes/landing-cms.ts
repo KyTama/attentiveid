@@ -2,6 +2,7 @@ import { Elysia, t } from 'elysia'
 import { eq } from 'drizzle-orm'
 import {
   getLandingContentMutationErrors,
+  getLandingContentValidationIssues,
   type LandingContentMutation,
   validateLandingContentMutation,
 } from '@attentiveid/shared'
@@ -92,6 +93,7 @@ export const createLandingCmsRoutes = (dependencies: LandingCmsRoutesDependencie
             status: 'badRequest',
             message: `Validasi gagal: ${validationErrors[0]}`,
             errors: validationErrors,
+            issues: getLandingContentValidationIssues(body),
           }
         }
 
@@ -136,6 +138,7 @@ export const createLandingCmsRoutes = (dependencies: LandingCmsRoutesDependencie
               status: 'badRequest',
               message: `Validasi gagal: ${validationErrors[0]}`,
               errors: validationErrors,
+              issues: getLandingContentValidationIssues(body),
             }
           }
         }
@@ -197,6 +200,7 @@ export const createLandingCmsRoutes = (dependencies: LandingCmsRoutesDependencie
               status: 'badRequest',
               message: `Validasi gagal sebelum pratinjau: ${validationErrors[0]}`,
               errors: validationErrors,
+              issues: getLandingContentValidationIssues(body),
             }
           }
         }

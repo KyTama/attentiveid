@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { LandingContentMutation } from '@attentiveid/shared'
+import { getDefaultLandingSection, type LandingContentMutation } from '@attentiveid/shared'
 import i18n from '../src/i18n'
 
 const localized = (value: string) => ({ id: `${value} ID`, en: `${value} EN` })
@@ -12,18 +12,23 @@ const items = (prefix: string, count = 3) => Array.from({ length: count }, (_, p
   description: localized(`${prefix} description ${position}`),
 }))
 
+const legacyNineSections = [
+  { key: 'hero', visible: true, headline: localized('Draft hero'), description: localized('Draft hero description'), primaryCta: localized('Draft primary'), secondaryCta: localized('Draft secondary'), items: items('metric') },
+  { key: 'supportExplorer', visible: true, headline: localized('Draft support'), description: localized('Draft support description'), items: items('support') },
+  { key: 'carePromise', visible: true, headline: localized('Draft promise'), description: localized('Draft promise description'), items: items('promise') },
+  { key: 'featuredPsychologists', visible: true, headline: localized('Draft featured'), description: localized('Draft featured description') },
+  { key: 'careJourney', visible: true, headline: localized('Draft journey'), description: localized('Draft journey description'), items: items('journey') },
+  { key: 'clientStories', visible: true, headline: localized('Draft stories'), description: localized('Draft stories description'), items: items('story') },
+  { key: 'consultationReassurance', visible: true, headline: localized('Draft reassurance'), description: localized('Draft reassurance description'), sessionLabel: localized('Draft session label'), price: localized('Draft price'), priceUnit: localized('Draft price unit'), primaryCta: localized('Draft pricing action') },
+  { key: 'frequentlyAskedQuestions', visible: true, headline: localized('Draft FAQ'), description: localized('Draft FAQ description'), items: items('faq') },
+  { key: 'closingInvitation', visible: true, headline: localized('Draft closing'), description: localized('Draft closing description'), primaryCta: localized('Draft closing action'), contact: localized('Draft contact') },
+] as const
+
 const draftContent: LandingContentMutation = {
   sections: [
-    { key: 'hero', visible: true, headline: localized('Draft hero'), description: localized('Draft hero description'), primaryCta: localized('Draft primary'), secondaryCta: localized('Draft secondary'), items: items('metric') },
-    { key: 'supportExplorer', visible: true, headline: localized('Draft support'), description: localized('Draft support description'), items: items('support') },
-    { key: 'carePromise', visible: true, headline: localized('Draft promise'), description: localized('Draft promise description'), items: items('promise') },
-    { key: 'featuredPsychologists', visible: true, headline: localized('Draft featured'), description: localized('Draft featured description') },
-    { key: 'careJourney', visible: true, headline: localized('Draft journey'), description: localized('Draft journey description'), items: items('journey') },
-    { key: 'clientStories', visible: true, headline: localized('Draft stories'), description: localized('Draft stories description'), items: items('story') },
-    { key: 'consultationReassurance', visible: true, headline: localized('Draft reassurance'), description: localized('Draft reassurance description'), sessionLabel: localized('Draft session label'), price: localized('Draft price'), priceUnit: localized('Draft price unit'), primaryCta: localized('Draft pricing action') },
-    { key: 'frequentlyAskedQuestions', visible: true, headline: localized('Draft FAQ'), description: localized('Draft FAQ description'), items: items('faq') },
-    { key: 'closingInvitation', visible: true, headline: localized('Draft closing'), description: localized('Draft closing description'), primaryCta: localized('Draft closing action'), contact: localized('Draft contact') },
-  ],
+    ...legacyNineSections,
+    getDefaultLandingSection('ourLocations'),
+  ] as unknown as LandingContentMutation['sections'],
 }
 
 const previewEnvelope = {
@@ -140,6 +145,31 @@ describe('shared landing preview', () => {
     expect(first).toEqual({ status: 'success', content: draftContent })
     expect(second).toEqual({ status: 'success', content: draftContent })
     expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('normalizes legacy 9-section preview envelopes cleanly into 10 sections', async () => {
+    window.history.replaceState(null, '', '/preview/landing')
+    const legacyEnvelope = {
+      ...previewEnvelope,
+      landing: {
+        ...previewEnvelope.landing,
+        content: {
+          sections: legacyNineSections,
+        },
+      },
+    }
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(JSON.stringify(legacyEnvelope), { status: 200 }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { loadPreviewLandingContent } = await import('../src/features/content/service')
+    const result = await loadPreviewLandingContent()
+    expect(result.status).toBe('success')
+    if (result.status === 'success') {
+      expect(result.content.sections).toHaveLength(10)
+      expect(result.content.sections.some((s) => s.key === 'ourLocations')).toBe(true)
+    }
   })
 
   it('renders a valid draft through the same PublicLayout and Homepage tree', async () => {

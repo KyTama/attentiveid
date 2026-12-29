@@ -131,4 +131,64 @@ describe('Dashboard Protected Routes & Layout', () => {
       expect(screen.getByText(/403 -/i)).toBeDefined()
     })
   })
+
+  it('renders Testimonials CMS when admin accesses /dashboard/testimonials and returns 403 for psychologist', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (url.endsWith('/api/auth/refresh')) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              status: 'success',
+              accessToken: 'valid.token',
+              user: adminUser,
+            }),
+          })
+        }
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ status: 'success', content: null }),
+        })
+      })
+    )
+
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/dashboard/testimonials']}>
+        <AuthProvider>
+          <AppRoutes />
+        </AuthProvider>
+      </MemoryRouter>
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Client Testimonials' })).toBeDefined()
+    })
+
+    unmount()
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          status: 'success',
+          accessToken: 'valid.token',
+          user: psychologistUser,
+        }),
+      })
+    )
+
+    render(
+      <MemoryRouter initialEntries={['/dashboard/testimonials']}>
+        <AuthProvider>
+          <AppRoutes />
+        </AuthProvider>
+      </MemoryRouter>
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText(/403 -/i)).toBeDefined()
+    })
+  })
 })

@@ -15,7 +15,12 @@ import {
   type PsychologistListState,
 } from '@/features/psychologists'
 import { INTERACTIVE_SPRING } from '@/lib/motion'
-import { useLandingSection } from '@/features/content/landing-content-context'
+import {
+  isExternalCmsHref,
+  isHttpExternalCmsHref,
+  sanitizeCmsHref,
+  useLandingSection,
+} from '@/features/content/landing-content-context'
 import { cn } from '@/lib/utils'
 
 export function FeaturedPsychologists() {
@@ -68,6 +73,14 @@ export function FeaturedPsychologists() {
     api?.scrollTo(index)
   }
 
+  const eyebrow = managed?.section.eyebrow?.[managed.locale] ?? t('homepage.featured.eyebrow')
+  const viewAllLabel = managed?.section.viewAllLabel?.[managed.locale] ?? t('homepage.featured.viewAll')
+  const viewAllUrl = sanitizeCmsHref(managed?.section.viewAllUrl, '/psychologists')
+  const viewAllIsExternal = isExternalCmsHref(viewAllUrl)
+  const viewAllIsHttp = isHttpExternalCmsHref(viewAllUrl)
+  const viewAllClassName =
+    'inline-flex min-h-11 items-center gap-2 font-semibold text-secondary underline decoration-primary underline-offset-8 transition-colors hover:text-primary'
+
   return (
     <section className="deferred-section bg-white px-5 py-20 lg:px-8 lg:py-28" id="psychologists">
       <div className="mx-auto max-w-7xl">
@@ -77,7 +90,7 @@ export function FeaturedPsychologists() {
             <div aria-hidden="true" className="mb-3 flex items-center gap-3">
               <span className="h-px w-10 bg-primary/70" />
               <span className="text-xs font-bold uppercase tracking-[0.16em] text-[#946a22]">
-                {t('homepage.featured.eyebrow')}
+                {eyebrow}
               </span>
             </div>
             <h2 className="max-w-2xl text-balance text-3xl font-bold tracking-tight text-secondary sm:text-4xl lg:text-5xl">
@@ -89,12 +102,20 @@ export function FeaturedPsychologists() {
           </div>
 
           <div className="flex shrink-0 items-center gap-4">
-            <Link
-              className="inline-flex min-h-11 items-center gap-2 font-semibold text-secondary underline decoration-primary underline-offset-8 transition-colors hover:text-primary"
-              to="/psychologists"
-            >
-              {t('homepage.featured.viewAll')} <ArrowRight aria-hidden="true" size={18} />
-            </Link>
+            {viewAllIsExternal || viewAllUrl.startsWith('#') ? (
+              <a
+                className={viewAllClassName}
+                href={viewAllUrl}
+                rel={viewAllIsHttp ? 'noopener noreferrer' : undefined}
+                target={viewAllIsHttp ? '_blank' : undefined}
+              >
+                {viewAllLabel} <ArrowRight aria-hidden="true" size={18} />
+              </a>
+            ) : (
+              <Link className={viewAllClassName} to={viewAllUrl}>
+                {viewAllLabel} <ArrowRight aria-hidden="true" size={18} />
+              </Link>
+            )}
 
             {/* Desktop Navigation Buttons */}
             {roster.length > 1 && (
@@ -273,7 +294,7 @@ export function FeaturedPsychologists() {
                       aria-pressed={isSelected}
                       title={t('homepage.featured.select', { name: psychologist.name })}
                       className={cn(
-                        "inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition-all cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                        "inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary",
                         isSelected
                           ? "bg-secondary text-white shadow-xs"
                           : "bg-[#f8f3eb] text-secondary/80 hover:bg-[#eee5d8] hover:text-secondary"

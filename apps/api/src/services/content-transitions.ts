@@ -1,10 +1,13 @@
 import { and, eq, max, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import {
+    normalizeLandingContentMutation,
     validateArticleDraftMutation,
     validateLandingContentMutation,
     type ArticleDraftMutation,
-    type LandingContentMutation
+    type LandingContentMutation,
+    type LandingMedia,
+    type LandingSectionKey
 } from '@attentiveid/shared';
 import * as schema from '../db/schema';
 import {
@@ -335,6 +338,101 @@ export const createContentTransitions = (database: ContentTransitionDatabase) =>
         });
     },
 
+    async restoreLandingRevisionToDraft(
+        capability: AdminCapability,
+        historicalRevisionId: string,
+        sectionKey?: LandingSectionKey
+    ) {
+        assertAdmin(capability);
+        return database.transaction(async (transaction) => {
+            const aggregate = await transaction.getLandingAggregate();
+            if (!aggregate) {
+                throw new Error('Invalid landing content transition.');
+            }
+            const historical = await transaction.getLandingRevision(historicalRevisionId);
+            if (!historical || historical.aggregateId !== aggregate.id) {
+                throw new Error('Landing revision not found.');
+            }
+
+            const normalizedHistorical = normalizeLandingContentMutation(historical.content);
+            if (!validateLandingContentMutation(normalizedHistorical)) {
+                throw new Error('Invalid landing content transition.');
+            }
+
+            if (!sectionKey) {
+                const draft = await transaction.createLandingDraft({
+                    content: normalizedHistorical,
+                    basedOnRevisionId: historical.id
+                });
+                return { revision: draft, content: draft.content };
+            }
+
+            const baseRevisionId = aggregate.activeDraftRevisionId ?? aggregate.publishedRevisionId;
+            const base = baseRevisionId ? await transaction.getLandingRevision(baseRevisionId) : null;
+            if (!base) {
+                throw new Error('Invalid landing content transition.');
+            }
+
+            const normalizedBase = normalizeLandingContentMutation(base.content);
+            const targetSection = normalizedHistorical.sections.find((section) => section.key === sectionKey);
+            if (!targetSection) {
+                throw new Error('Invalid landing content transition.');
+            }
+
+            const merged = {
+                ...normalizedBase,
+                sections: normalizedBase.sections.map((section) => (
+                    section.key === sectionKey ? structuredClone(targetSection) : section
+                )) as LandingContentMutation['sections']
+            };
+            if (!validateLandingContentMutation(merged)) {
+                throw new Error('Invalid landing content transition.');
+            }
+
+            const draft = await transaction.createLandingDraft({
+                content: merged,
+                basedOnRevisionId: base.id
+            });
+            return { revision: draft, content: draft.content };
+        });
+    },
+
+    async restoreAndPublishLandingRevision(capability: AdminCapability, historicalRevisionId: string) {
+        assertAdmin(capability);
+        return database.transaction(async (transaction) => {
+            const aggregate = await transaction.getLandingAggregate();
+            if (!aggregate) {
+                throw new Error('Invalid landing content transition.');
+            }
+            const historical = await transaction.getLandingRevision(historicalRevisionId);
+            if (!historical || historical.aggregateId !== aggregate.id) {
+                throw new Error('Landing revision not found.');
+            }
+
+            const normalized = normalizeLandingContentMutation(historical.content);
+            if (!validateLandingContentMutation(normalized)) {
+                throw new Error('Invalid landing content transition.');
+            }
+
+            const draft = await transaction.createLandingDraft({
+                content: normalized,
+                basedOnRevisionId: historical.id
+            });
+            await transaction.publishLandingRevision({
+                aggregateId: aggregate.id,
+                revisionId: draft.id,
+                publishedAt: timestamp()
+            });
+            return {
+                id: draft.id,
+                aggregateId: aggregate.id,
+                publishedRevisionId: draft.id,
+                status: 'published' as const,
+                content: draft.content
+            };
+        });
+    },
+
     async setPsychologistStatus(
         capability: AdminCapability,
         psychologistId: string,
@@ -631,9 +729,46 @@ export const createDrizzleContentTransitionDatabase = (
                     aggregateId: aggregate.id,
                     basedOnRevisionId: safeBasedOnRevisionId,
                     revisionNumber,
-                    status: 'draft'
+                    status: 'draft',
+                    sectionOrder: input.content.sectionOrder ?? null
                 }).returning({ id: schema.landingRevisions.id });
                 if (!revision) throw new Error('Landing revision insert failed.');
+
+                const attachRevisionMedia = async (
+                    role: string,
+                    position: number,
+                    media: LandingMedia,
+                    fallbackWidth: number,
+                    fallbackHeight: number
+                ) => {
+                    const [existingMedia] = await transaction.select({ id: schema.mediaObjects.id })
+                        .from(schema.mediaObjects)
+                        .where(eq(schema.mediaObjects.objectKey, media.reference))
+                        .limit(1);
+
+                    let mediaObjectId = existingMedia?.id;
+                    if (!mediaObjectId) {
+                        const [newMedia] = await transaction.insert(schema.mediaObjects)
+                            .values({
+                                objectKey: media.reference,
+                                width: media.width ?? fallbackWidth,
+                                height: media.height ?? fallbackHeight,
+                                altId: media.alt?.id ?? '',
+                                altEn: media.alt?.en ?? '',
+                                mimeType: 'image/webp',
+                                lifecycle: 'active'
+                            })
+                            .returning({ id: schema.mediaObjects.id });
+                        mediaObjectId = newMedia.id;
+                    }
+
+                    await transaction.insert(schema.mediaAttachments).values({
+                        mediaObjectId,
+                        landingRevisionId: revision.id,
+                        role,
+                        position
+                    });
+                };
 
                 for (const [position, sectionInput] of input.content.sections.entries()) {
                     const mapped = mapLandingSectionMutation(sectionInput, position);
@@ -641,82 +776,31 @@ export const createDrizzleContentTransitionDatabase = (
                         landingRevisionId: revision.id,
                         key: mapped.section.key,
                         position: mapped.section.position,
-                        visible: mapped.section.visible
+                        visible: mapped.section.visible,
+                        extra: mapped.section.extra ?? null
                     }).returning({ id: schema.landingSections.id });
                     if (!section) throw new Error('Landing section insert failed.');
                     await transaction.insert(schema.landingSectionTranslations).values(
                         mapped.translations.map((translation) => ({ sectionId: section.id, ...translation }))
                     );
                     if (mapped.media) {
-                        const [existingMedia] = await transaction.select({ id: schema.mediaObjects.id })
-                            .from(schema.mediaObjects)
-                            .where(eq(schema.mediaObjects.objectKey, mapped.media.reference))
-                            .limit(1);
-
-                        let mediaObjectId = existingMedia?.id;
-                        if (!mediaObjectId) {
-                            const [newMedia] = await transaction.insert(schema.mediaObjects)
-                                .values({
-                                    objectKey: mapped.media.reference,
-                                    width: mapped.media.width ?? 1200,
-                                    height: mapped.media.height ?? 800,
-                                    altId: mapped.media.alt?.id ?? '',
-                                    altEn: mapped.media.alt?.en ?? '',
-                                    mimeType: 'image/webp',
-                                    lifecycle: 'active'
-                                })
-                                .returning({ id: schema.mediaObjects.id });
-                            mediaObjectId = newMedia.id;
-                        }
-
-                        await transaction.insert(schema.mediaAttachments).values({
-                            mediaObjectId,
-                            landingRevisionId: revision.id,
-                            role: mapped.section.key,
-                            position: 0
-                        });
+                        await attachRevisionMedia(mapped.section.key, 0, mapped.media, 1200, 800);
                     }
 
-                    if (mapped.section.key === 'hero' && (mapped as any).slides && Array.isArray((mapped as any).slides)) {
-                        const heroSlides = (mapped as any).slides as Array<{
-                            reference: string;
-                            width?: number;
-                            height?: number;
-                            alt?: { id: string; en: string };
-                        }>;
-                        for (let slideIdx = 0; slideIdx < heroSlides.length; slideIdx++) {
-                            const slide = heroSlides[slideIdx];
+                    if (mapped.section.key === 'hero' && mapped.slides && Array.isArray(mapped.slides)) {
+                        for (let slideIdx = 0; slideIdx < mapped.slides.length; slideIdx++) {
+                            const slide = mapped.slides[slideIdx];
                             if (!slide || !slide.reference) continue;
-
-                            const [existingMedia] = await transaction.select({ id: schema.mediaObjects.id })
-                                .from(schema.mediaObjects)
-                                .where(eq(schema.mediaObjects.objectKey, slide.reference))
-                                .limit(1);
-
-                            let mediaObjectId = existingMedia?.id;
-                            if (!mediaObjectId) {
-                                const [newMedia] = await transaction.insert(schema.mediaObjects)
-                                    .values({
-                                        objectKey: slide.reference,
-                                        width: slide.width ?? 1600,
-                                        height: slide.height ?? 901,
-                                        altId: slide.alt?.id ?? '',
-                                        altEn: slide.alt?.en ?? '',
-                                        mimeType: 'image/webp',
-                                        lifecycle: 'active'
-                                    })
-                                    .returning({ id: schema.mediaObjects.id });
-                                mediaObjectId = newMedia.id;
-                            }
-
-                            await transaction.insert(schema.mediaAttachments).values({
-                                mediaObjectId,
-                                landingRevisionId: revision.id,
-                                role: 'hero_slide',
-                                position: slideIdx
-                            });
+                            await attachRevisionMedia('hero_slide', slideIdx, slide, 1600, 901);
                         }
                     }
+
+                    if (mapped.branchMedia && mapped.branchMedia.length > 0) {
+                        for (const branchMediaItem of mapped.branchMedia) {
+                            await attachRevisionMedia('ourLocations_branch', branchMediaItem.position, branchMediaItem.media, 800, 500);
+                        }
+                    }
+
                     for (const itemInput of mapped.items) {
                         const [item] = await transaction.insert(schema.landingItems).values({
                             sectionId: section.id,
@@ -727,33 +811,7 @@ export const createDrizzleContentTransitionDatabase = (
                             itemInput.translations.map((translation) => ({ itemId: item.id, ...translation }))
                         );
                         if (itemInput.media) {
-                            const [existingMedia] = await transaction.select({ id: schema.mediaObjects.id })
-                                .from(schema.mediaObjects)
-                                .where(eq(schema.mediaObjects.objectKey, itemInput.media.reference))
-                                .limit(1);
-
-                            let mediaObjectId = existingMedia?.id;
-                            if (!mediaObjectId) {
-                                const [newMedia] = await transaction.insert(schema.mediaObjects)
-                                    .values({
-                                        objectKey: itemInput.media.reference,
-                                        width: itemInput.media.width ?? 800,
-                                        height: itemInput.media.height ?? 600,
-                                        altId: itemInput.media.alt?.id ?? '',
-                                        altEn: itemInput.media.alt?.en ?? '',
-                                        mimeType: 'image/webp',
-                                        lifecycle: 'active'
-                                    })
-                                    .returning({ id: schema.mediaObjects.id });
-                                mediaObjectId = newMedia.id;
-                            }
-
-                            await transaction.insert(schema.mediaAttachments).values({
-                                mediaObjectId,
-                                landingRevisionId: revision.id,
-                                role: `${mapped.section.key}_item`,
-                                position: itemInput.position
-                            });
+                            await attachRevisionMedia(`${mapped.section.key}_item`, itemInput.position, itemInput.media, 800, 600);
                         }
                     }
                 }
