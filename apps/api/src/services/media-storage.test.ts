@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   buildVersionedMediaFilename,
+  createMediaFileResponse,
   deleteVersionedMediaFile,
   getMediaFilePath,
   getMediaStorageDir,
@@ -210,6 +211,47 @@ describe('Media Storage Service', () => {
     // Directory path must return 404 instead of EISDIR
     const dirRes = await app.handle(new Request('http://localhost/media/landing'));
     expect(dirRes.status).toBe(404);
+
+    fs.rmSync(testDir, { recursive: true, force: true });
+  });
+
+  it('createMediaFileResponse serves Range: bytes=0-1023 with 206 Partial Content and rejects out-of-bounds range with 416', async () => {
+    const testDir = path.resolve('/tmp/test-media-range-direct');
+    process.env.MEDIA_DIR = testDir;
+
+    const payload = Buffer.alloc(2048);
+    for (let i = 0; i < payload.length; i += 1) {
+      payload[i] = i % 251;
+    }
+    const saved = await saveMediaFile({
+      subDir: 'landing',
+      filename: 'hero-stream.mp4',
+      buffer: payload,
+    });
+
+    const partialRes = createMediaFileResponse(
+      saved.filePath,
+      new Request('http://localhost/media/landing/hero-stream.mp4', {
+        headers: { Range: 'bytes=0-1023' },
+      }),
+    );
+    expect(partialRes.status).toBe(206);
+    expect(partialRes.headers.get('content-range')).toBe('bytes 0-1023/2048');
+    expect(partialRes.headers.get('content-length')).toBe('1024');
+    expect(partialRes.headers.get('accept-ranges')).toBe('bytes');
+    expect(partialRes.headers.get('content-type')).toBe('video/mp4');
+    const slice = Buffer.from(await partialRes.arrayBuffer());
+    expect(slice.equals(payload.subarray(0, 1024))).toBe(true);
+
+    const oobRes = createMediaFileResponse(
+      saved.filePath,
+      new Request('http://localhost/media/landing/hero-stream.mp4', {
+        headers: { Range: 'bytes=2048-4095' },
+      }),
+    );
+    expect(oobRes.status).toBe(416);
+    expect(oobRes.headers.get('content-range')).toBe('bytes */2048');
+    expect(oobRes.headers.get('accept-ranges')).toBe('bytes');
 
     fs.rmSync(testDir, { recursive: true, force: true });
   });

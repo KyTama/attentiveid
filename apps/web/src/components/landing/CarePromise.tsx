@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { UserRound } from 'lucide-react'
-import type { LandingMedia } from '@attentiveid/shared'
+import { resolveCmsMediaUrl, type LandingMedia } from '@attentiveid/shared'
 import { useLandingSection } from '@/features/content/landing-content-context'
 
 interface PromiseItem {
@@ -39,10 +39,7 @@ export function CarePromise() {
         <p className="mt-4 max-w-2xl text-base leading-relaxed text-white/85 sm:text-lg">{description}</p>
         <ol className="mt-14 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
           {items.map((item, itemIndex) => {
-            const mediaRef = item.media?.reference?.trim()
-            const mediaSrc = mediaRef
-              ? (mediaRef.startsWith('/') || mediaRef.startsWith('http') ? mediaRef : `/${mediaRef}`)
-              : null
+            const mediaSrc = resolveCmsMediaUrl(item.media?.reference)
             const mediaAlt = (item.media?.alt && managed?.locale && item.media.alt[managed.locale])
               ? item.media.alt[managed.locale]
               : ''

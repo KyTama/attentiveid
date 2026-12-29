@@ -6,6 +6,7 @@ import type { CmsValidationIssue, LandingMedia } from '@attentiveid/shared'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   BilingualField,
+  CmsConflictDialog,
   CmsEditorShell,
   LivePreviewFrame,
   MediaPickerField,
@@ -20,6 +21,8 @@ import {
   type PreviewMode,
   type PreviewViewport,
 } from '@/components/cms'
+import * as cmsMedia from '@/features/content/cms-media'
+import { HIGHLIGHT_MEDIA_ACCEPT } from '@/features/content/highlight-media-upload'
 import { SectionToolbar } from '@/pages/dashboard/landing-cms/SectionToolbar'
 import i18n from '@/i18n'
 
@@ -372,6 +375,162 @@ describe('MediaPickerField', () => {
       expect(onUpload).toHaveBeenCalledTimes(2)
     })
   })
+
+  it('displays human-friendly filename as primary label and shows recovery UI when img/video fails to load', async () => {
+    await i18n.changeLanguage('id')
+    const { rerender } = render(
+      <MediaPickerField
+        label="Media Hero"
+        fieldId="hero.media"
+        allowVideo
+        value={{
+          reference: 'media/landing/hero-slide-1-my5kcxs2.mp4',
+          width: 1280,
+          height: 720,
+          alt: { id: 'Video Hero', en: 'Hero Video' },
+        }}
+        onChange={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByText('hero-slide-1-my5kcxs2.mp4')).toBeInTheDocument()
+    expect(screen.getByText('media/landing/hero-slide-1-my5kcxs2.mp4')).toBeInTheDocument()
+
+    const video = document.querySelector('video') as HTMLVideoElement
+    expect(video).not.toBeNull()
+    fireEvent.error(video)
+
+    expect(screen.getByText('Media tidak dapat dimuat — Ganti media')).toBeInTheDocument()
+
+    // Switching to a new URL clears the previous load error automatically
+    rerender(
+      <MediaPickerField
+        label="Media Hero"
+        fieldId="hero.media"
+        allowVideo
+        value={{
+          reference: 'media/landing/hero-slide-1-recovered.webp',
+          width: 1280,
+          height: 720,
+          alt: { id: 'Foto Baru', en: 'New Photo' },
+        }}
+        onChange={vi.fn()}
+      />,
+    )
+    expect(screen.queryByText('Media tidak dapat dimuat — Ganti media')).not.toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Foto Baru' })).toBeInTheDocument()
+    await i18n.changeLanguage('en')
+  })
+
+  it('supports allowVideo (MP4/WebM accept, >10 MB soft warning, >30s rejection, VIDEO badge, and toCleanLandingMedia)', async () => {
+    await i18n.changeLanguage('id')
+    const onChange = vi.fn()
+    const onUpload = vi.fn().mockResolvedValue({
+      id: 'server-media-99',
+      kind: 'video',
+      mimeType: 'video/mp4',
+      reference: 'media/landing/hero-clip-1.mp4',
+      width: 1280,
+      height: 720,
+      alt: { id: 'Klip Hero', en: 'Hero Clip' },
+    })
+
+    const extractSpy = vi.spyOn(cmsMedia, 'extractMediaMetadata')
+
+    const { rerender } = render(
+      <MediaPickerField
+        label="Media Highlight"
+        fieldId="hero.slideItems.0.media"
+        allowVideo
+        value={undefined}
+        onChange={onChange}
+        onUpload={onUpload}
+      />,
+    )
+
+    const fileInput = screen.getByLabelText('Media Highlight') as HTMLInputElement
+    expect(fileInput.accept).toBe(HIGHLIGHT_MEDIA_ACCEPT)
+    expect(fileInput.accept).toContain('video/mp4')
+    expect(fileInput.accept).toContain('video/webm')
+
+    // 1) >30s video rejected before onUpload runs
+    extractSpy.mockRejectedValueOnce(new Error('Durasi video (36 detik) melebihi batas maksimal 30 detik.'))
+    const longVideo = new File(['vid'], 'too-long.mp4', { type: 'video/mp4' })
+    Object.defineProperty(longVideo, 'size', { value: 4 * 1024 * 1024 })
+    fireEvent.change(fileInput, { target: { files: [longVideo] } })
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(/30 detik/i)
+    })
+    expect(onUpload).not.toHaveBeenCalled()
+
+    // 2) >10 MB (12 MB) valid MP4 -> calls onUpload, strips extra server fields via toCleanLandingMedia, shows soft warning
+    extractSpy.mockResolvedValueOnce({ kind: 'video', width: 1280, height: 720, durationSeconds: 14 })
+    const mediumVideo = new File(['vid'], 'medium-clip.mp4', { type: 'video/mp4' })
+    Object.defineProperty(mediumVideo, 'size', { value: 12 * 1024 * 1024 })
+    fireEvent.change(fileInput, { target: { files: [mediumVideo] } })
+
+    await waitFor(() => {
+      expect(onUpload).toHaveBeenCalledTimes(1)
+      expect(onChange).toHaveBeenCalledWith({
+        reference: 'media/landing/hero-clip-1.mp4',
+        width: 1280,
+        height: 720,
+        alt: { id: 'Klip Hero', en: 'Hero Clip' },
+      })
+    })
+    const emitted = onChange.mock.calls[0]![0] as Record<string, unknown>
+    expect('id' in emitted).toBe(false)
+    expect('kind' in emitted).toBe(false)
+    expect('mimeType' in emitted).toBe(false)
+    expect(screen.getByRole('status')).toHaveTextContent(/10 MB/i)
+
+    // 3) Renders VIDEO badge when controlled value is a video reference
+    rerender(
+      <MediaPickerField
+        label="Media Highlight"
+        fieldId="hero.slideItems.0.media"
+        allowVideo
+        value={emitted as LandingMedia}
+        onChange={onChange}
+        onUpload={onUpload}
+      />,
+    )
+    expect(screen.getByText('VIDEO')).toBeInTheDocument()
+    extractSpy.mockRestore()
+    await i18n.changeLanguage('en')
+  })
+})
+
+describe('CmsConflictDialog', () => {
+  it('copies local JSON backup to clipboard and invokes onReloadLatest without discarding draft before reload', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    })
+    const onReloadLatest = vi.fn()
+    const localDraft = { sections: [{ key: 'hero', headline: { id: 'Edit Lokal', en: 'Local Edit' } }] }
+
+    render(
+      <CmsConflictDialog
+        open
+        onOpenChange={vi.fn()}
+        latestRevisionNumber={42}
+        localDraft={localDraft}
+        onReloadLatest={onReloadLatest}
+      />,
+    )
+
+    expect(screen.getByText(/#42/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Salin Perubahan Saya (JSON)' }))
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith(JSON.stringify(localDraft, null, 2))
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: /Muat Versi Terbaru/i }))
+    expect(onReloadLatest).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('RepeaterList', () => {
@@ -450,6 +609,46 @@ describe('RepeaterList', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove Item' }))
     expect(onRemove).toHaveBeenCalledWith(threeItems[1], 1)
+  })
+
+  it('supports Duplicate item action and disables it when maxItems is reached', () => {
+    const onDuplicate = vi.fn()
+    const items: TestItem[] = [
+      { id: 'item-alpha', position: 0, label: 'Alpha' },
+      { id: 'item-beta', position: 1, label: 'Beta' },
+    ]
+
+    const { rerender } = render(
+      <RepeaterList
+        title="Items"
+        items={items}
+        minItems={1}
+        maxItems={3}
+        onDuplicate={onDuplicate}
+        onReorder={vi.fn()}
+        getItemSummary={(item) => item.label}
+        renderItem={(item) => <span>{item.label}</span>}
+      />,
+    )
+
+    const dupBtn = screen.getByRole('button', { name: 'Duplicate item 1' })
+    expect(dupBtn).not.toBeDisabled()
+    fireEvent.click(dupBtn)
+    expect(onDuplicate).toHaveBeenCalledWith(0)
+
+    rerender(
+      <RepeaterList
+        title="Items"
+        items={[...items, { id: 'item-gamma', position: 2, label: 'Gamma' }]}
+        minItems={1}
+        maxItems={3}
+        onDuplicate={onDuplicate}
+        onReorder={vi.fn()}
+        getItemSummary={(item) => item.label}
+        renderItem={(item) => <span>{item.label}</span>}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Duplicate item 1' })).toBeDisabled()
   })
 })
 
@@ -698,5 +897,63 @@ describe('SectionToolbar & CmsEditorShell container-responsive layout', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Reset Section Ini' }))
     expect(onResetDefault).toHaveBeenCalledTimes(1)
+  })
+
+  it('toggles desktop preview pane visibility and displays unambiguous status & preview target labels', () => {
+    const { rerender } = render(
+      <MemoryRouter>
+        <CmsEditorShell
+          backTo="/dashboard"
+          backLabel="Dashboard"
+          title="Landing CMS"
+          isDirty={false}
+          hasActiveDraft={false}
+          canUndo={false}
+          canRedo={false}
+          onUndo={vi.fn()}
+          onRedo={vi.fn()}
+          localeMode="id"
+          onLocaleModeChange={vi.fn()}
+          onSaveDraft={vi.fn()}
+          onPublish={vi.fn()}
+          preview={<div data-testid="desktop-preview-body">Preview Content</div>}
+        >
+          <div>Editor Body</div>
+        </CmsEditorShell>
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('Published')).toBeInTheDocument()
+    expect(screen.getByTestId('desktop-preview-body')).toBeInTheDocument()
+
+    const collapseBtn = screen.getByRole('button', { name: 'Hide Preview' })
+    fireEvent.click(collapseBtn)
+    expect(screen.queryByTestId('desktop-preview-body')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Show Preview' })).toBeInTheDocument()
+
+    rerender(
+      <MemoryRouter>
+        <CmsEditorShell
+          backTo="/dashboard"
+          backLabel="Dashboard"
+          title="Landing CMS"
+          isDirty={false}
+          hasActiveDraft
+          isMutating
+          canUndo={false}
+          canRedo={false}
+          onUndo={vi.fn()}
+          onRedo={vi.fn()}
+          localeMode="id"
+          onLocaleModeChange={vi.fn()}
+          onSaveDraft={vi.fn()}
+          onPublish={vi.fn()}
+          preview={<div data-testid="desktop-preview-body">Preview Content</div>}
+        >
+          <div>Editor Body</div>
+        </CmsEditorShell>
+      </MemoryRouter>,
+    )
+    expect(screen.getByText('Saving...')).toBeInTheDocument()
   })
 })

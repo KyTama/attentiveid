@@ -278,4 +278,60 @@ describe('public content routes', () => {
             fs.rmSync(testDir, { recursive: true, force: true });
         }
     });
+
+    test('GET /api/content/og-image strips leading media/ prefix so managed hero images resolve from MEDIA_DIR', async () => {
+        const fs = await import('node:fs');
+        const path = await import('node:path');
+        const { saveMediaFile } = await import('../services/media-storage');
+        const origMediaDir = process.env.MEDIA_DIR;
+        const testDir = path.resolve('/tmp/test-og-managed-image');
+        process.env.MEDIA_DIR = testDir;
+
+        try {
+            await saveMediaFile({
+                subDir: 'landing',
+                filename: 'hero-og-custom.png',
+                buffer: Buffer.from('managed-og-png-bytes'),
+            });
+
+            const store = new MemoryPreviewStore();
+            const now = () => new Date('2026-09-09T00:00:00.000Z');
+            const appWithImageHero = createApp({
+                frontendOrigin: 'https://staging.enialslab.duckdns.org',
+                landingRepository: {
+                    getPublished: async () => ({
+                        revision: publishedLanding.revision,
+                        content: {
+                            sections: [
+                                {
+                                    key: 'hero',
+                                    media: { reference: 'media/landing/hero-og-custom.png', width: 1200, height: 630 },
+                                },
+                            ],
+                        } as unknown as LandingContentMutation,
+                    }),
+                    getRevision: async () => null,
+                },
+                psychologistsRepository: {
+                    list: async () => [],
+                    featured: async () => [],
+                    getBySlug: async () => ({ status: 'notFound' as const }),
+                },
+                previewCapabilities: createPreviewCapabilityService({ secret, store, now }),
+                previewSessions: createPreviewSessionService({ secret, store, now }),
+            });
+
+            const res = await appWithImageHero.handle(new Request('https://api.example.test/api/content/og-image'));
+            expect(res.status).toBe(200);
+            expect(res.headers.get('content-type')).toBe('image/png');
+            expect(await res.text()).toBe('managed-og-png-bytes');
+        } finally {
+            if (origMediaDir === undefined) {
+                delete process.env.MEDIA_DIR;
+            } else {
+                process.env.MEDIA_DIR = origMediaDir;
+            }
+            fs.rmSync(testDir, { recursive: true, force: true });
+        }
+    });
 });

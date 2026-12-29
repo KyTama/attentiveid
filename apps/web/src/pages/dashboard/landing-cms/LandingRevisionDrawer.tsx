@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import {
   AlertCircle,
@@ -33,7 +33,7 @@ import { useAuth } from '@/features/auth/auth-context'
 import { useTx } from '@/features/i18n/use-tx'
 import { INTERACTIVE_SPRING } from '@/lib/motion'
 import { cn } from '@/lib/utils'
-import { LANDING_SECTION_META } from './SectionToolbar'
+import { getLandingSectionDefinition } from './section-registry'
 
 export interface LandingHistoryVersion {
   id: string
@@ -117,6 +117,10 @@ export function LandingRevisionDrawer({
   const [versions, setVersions] = useState<LandingHistoryVersion[]>([])
   const [schedules, setSchedules] = useState<LandingScheduleItem[]>([])
   const [when, setWhen] = useState('')
+  const [scheduleTarget, setScheduleTarget] = useState<
+    { kind: 'editor' } | { kind: 'revision'; version: LandingHistoryVersion }
+  >({ kind: 'editor' })
+  const scheduleInputRef = useRef<HTMLInputElement>(null)
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(
     null,
   )
@@ -126,10 +130,10 @@ export function LandingRevisionDrawer({
     import.meta.env.VITE_API_URL ||
     (typeof window !== 'undefined' ? window.location.origin : '')
 
-  const activeSectionMeta = LANDING_SECTION_META[activeSectionKey]
+  const activeSectionMeta = getLandingSectionDefinition(activeSectionKey)
   const activeSectionLabel = isEn
-    ? activeSectionMeta.labelEn
-    : activeSectionMeta.labelId
+    ? activeSectionMeta.label.en
+    : activeSectionMeta.label.id
 
   const formatTimestamp = (iso: string | null | undefined) => {
     if (!iso) return tx('Belum diterbitkan', 'Unpublished')
@@ -262,6 +266,26 @@ export function LandingRevisionDrawer({
     })
   }
 
+  const handleScheduleVersionClick = (version: LandingHistoryVersion) => {
+    setFeedback(null)
+    if (when && !Number.isNaN(new Date(when).getTime())) {
+      requestSchedule(
+        { revisionId: version.id },
+        tx(`Versi #${version.number}`, `Version #${version.number}`),
+      )
+      return
+    }
+    setScheduleTarget({ kind: 'revision', version })
+    setActiveTab('schedule')
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        scheduleInputRef.current?.focus()
+      })
+    } else {
+      scheduleInputRef.current?.focus()
+    }
+  }
+
   const executePendingAction = async () => {
     if (!pendingAction) return
     const action = pendingAction
@@ -302,6 +326,8 @@ export function LandingRevisionDrawer({
           tone: 'success',
           text: tx('Jadwal tayang highlight berhasil dibuat.', 'Highlight publish schedule created.'),
         })
+        setWhen('')
+        setScheduleTarget({ kind: 'editor' })
       } else if (action.kind === 'cancel_schedule') {
         const res = await fetch(`${baseUrl}/api/admin/landing/schedule/${action.schedule.id}`, {
           method: 'DELETE',
@@ -630,6 +656,24 @@ export function LandingRevisionDrawer({
                               <span>{tx('Pulihkan & Terbitkan Sekarang', 'Restore & Publish Now')}</span>
                             </Button>
                           )}
+
+                          {version.publishedAt !== null && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-7 gap-1 px-2 text-[11px]"
+                              disabled={isMutating || scheduleBusy}
+                              aria-label={tx(
+                                `Jadwalkan revisi v${version.number}`,
+                                `Schedule revision v${version.number}`,
+                              )}
+                              onClick={() => handleScheduleVersionClick(version)}
+                            >
+                              <CalendarClock className="size-3" strokeWidth={1.75} aria-hidden="true" />
+                              <span>{tx('Jadwalkan', 'Schedule')}</span>
+                            </Button>
+                          )}
                         </div>
                       </li>
                     )
@@ -644,11 +688,32 @@ export function LandingRevisionDrawer({
                   <CalendarClock className="size-4 text-gold-600" strokeWidth={1.75} aria-hidden="true" />
                   <span>{tx('Jadwalkan Tayang Highlight Hero', 'Schedule Hero Highlight Publish')}</span>
                 </div>
+                {scheduleTarget.kind === 'revision' && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/30 dark:text-amber-200">
+                    <span>
+                      {tx(
+                        `Target terpilih: Versi #${scheduleTarget.version.number} (${formatTimestamp(scheduleTarget.version.publishedAt)})`,
+                        `Selected target: Version #${scheduleTarget.version.number} (${formatTimestamp(scheduleTarget.version.publishedAt)})`,
+                      )}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 px-2 text-[11px] text-amber-900 hover:bg-amber-100 dark:text-amber-200"
+                      onClick={() => setScheduleTarget({ kind: 'editor' })}
+                    >
+                      {tx('Batal pilih versi', 'Clear version target')}
+                    </Button>
+                  </div>
+                )}
+
                 <div className="space-y-1.5">
-                  <Label htmlFor="schedule-publish-at" className="text-xs font-medium text-slate-700">
+                  <Label htmlFor="schedule-publish-at" className="text-xs font-medium text-slate-700 dark:text-slate-300">
                     {tx('Tayang pada (waktu perangkat ini)', 'Publish at (local device time)')}
                   </Label>
                   <Input
+                    ref={scheduleInputRef}
                     id="schedule-publish-at"
                     type="datetime-local"
                     value={when}
@@ -656,23 +721,50 @@ export function LandingRevisionDrawer({
                     className="tabular-nums"
                   />
                 </div>
-                {heroSection && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={isMutating || scheduleBusy}
-                    onClick={() =>
-                      requestSchedule(
-                        { hero: heroSection },
-                        tx('Highlight Hero yang ada di editor sekarang', 'Current Hero highlight in editor'),
-                      )
-                    }
-                  >
-                    <CalendarClock className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-                    <span>{tx('Jadwalkan Highlight di Editor', 'Schedule Editor Highlight')}</span>
-                  </Button>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {scheduleTarget.kind === 'revision' && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="bg-navy-700 text-white hover:bg-navy-800"
+                      disabled={isMutating || scheduleBusy}
+                      onClick={() =>
+                        requestSchedule(
+                          { revisionId: scheduleTarget.version.id },
+                          tx(
+                            `Versi #${scheduleTarget.version.number}`,
+                            `Version #${scheduleTarget.version.number}`,
+                          ),
+                        )
+                      }
+                    >
+                      <CalendarClock className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                      <span>
+                        {tx(
+                          `Jadwalkan Versi #${scheduleTarget.version.number}`,
+                          `Schedule Version #${scheduleTarget.version.number}`,
+                        )}
+                      </span>
+                    </Button>
+                  )}
+                  {heroSection && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={isMutating || scheduleBusy}
+                      onClick={() =>
+                        requestSchedule(
+                          { hero: heroSection },
+                          tx('Highlight Hero yang ada di editor sekarang', 'Current Hero highlight in editor'),
+                        )
+                      }
+                    >
+                      <CalendarClock className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                      <span>{tx('Jadwalkan Highlight Editor', 'Schedule Editor Highlight')}</span>
+                    </Button>
+                  )}
+                </div>
               </div>
 
               <div className="space-y-2">

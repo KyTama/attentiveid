@@ -1,6 +1,9 @@
 import {
+  BOOKING_URL,
   HERO_SLIDES_MAX,
+  getMediaFallback,
   isVideoMediaReference,
+  resolveCmsMediaUrl,
   type HeroSlideIcon,
   type HeroSlideItem,
   type HeroSlideLayout,
@@ -56,35 +59,35 @@ export const HERO_SLIDE_LAYOUT_LABELS: Record<HeroSlideLayout, string> = {
 
 const DEFAULT_SLIDE_IMAGES: Record<HeroSlideLayout, { src: string; alt: { id: string; en: string } }> = {
   practice: {
-    src: '/media/landing/hero-slide-1.jpg',
+    src: getMediaFallback('hero-practice').src,
     alt: {
       id: 'Psikolog Attentive sedang mendampingi sesi konseling tatap muka',
       en: 'An Attentive psychologist in an in-person counseling session',
     },
   },
   'pet-garden': {
-    src: '/images/hero-v3/slide-02-cat-main.jpg',
+    src: getMediaFallback('hero-pet').src,
     alt: {
       id: 'Kucing penghuni ruang tunggu taman Attentive',
       en: 'White resident cat resting at Attentive pet garden',
     },
   },
   big10: {
-    src: '/images/hero-v3/slide-03-big10-norm.png',
+    src: getMediaFallback('hero-big10').src,
     alt: {
       id: 'Cuplikan laporan hasil Tes Kepribadian Big 10 Attentive',
       en: 'Big 10 Personality Test report excerpt against normative reference',
     },
   },
   'scientific-brief': {
-    src: '/images/hero-v3/slide-04-brief-main.png',
+    src: getMediaFallback('hero-brief').src,
     alt: {
       id: 'Cuplikan ringkasan riset ilmiah bulanan Attentive',
       en: 'Attentive Monthly Scientific Brief excerpt',
     },
   },
   'wisdom-ella': {
-    src: '/images/hero-v3/slide-05-ella-portrait.jpg',
+    src: getMediaFallback('hero-ella').src,
     alt: {
       id: 'Gisella Tani Pratiwi (Ella), M.Psi., Psikolog',
       en: 'Gisella Tani Pratiwi (Ella), M.Psi., Psikolog portrait',
@@ -112,7 +115,7 @@ export const DEFAULT_HERO_SLIDES: HeroSlideItem[] = [
       en: 'Jakarta · BSD · Malang · Online video counseling',
     },
     primaryCta: { id: 'Jadwalkan konsultasi', en: 'Book consultation' },
-    primaryCtaUrl: 'https://attentiveid.com/booking',
+    primaryCtaUrl: BOOKING_URL,
     secondaryCta: { id: 'Lihat layanan', en: 'Explore services' },
     secondaryCtaUrl: '/psychologists',
   },
@@ -137,7 +140,7 @@ export const DEFAULT_HERO_SLIDES: HeroSlideItem[] = [
     primaryCta: { id: 'Lihat ruang kami', en: 'See our space' },
     primaryCtaUrl: '#locations',
     secondaryCta: { id: 'Jadwalkan sesi', en: 'Book a session' },
-    secondaryCtaUrl: 'https://attentiveid.com/booking',
+    secondaryCtaUrl: BOOKING_URL,
   },
   {
     id: 'hero-slide-3',
@@ -200,7 +203,7 @@ export const DEFAULT_HERO_SLIDES: HeroSlideItem[] = [
     primaryCta: { id: 'Kenali Ella', en: 'Get to know Ella' },
     primaryCtaUrl: '/psychologists/gisella',
     secondaryCta: { id: 'Konsultasi dengan Ella', en: 'Book with Ella' },
-    secondaryCtaUrl: 'https://attentiveid.com/booking',
+    secondaryCtaUrl: BOOKING_URL,
   },
 ]
 
@@ -209,8 +212,7 @@ export function getDefaultHeroSlideItems(): HeroSlideItem[] {
 }
 
 export function normalizeMediaReference(ref?: string | null): string | null {
-  if (!ref) return null
-  return ref.startsWith('/') || ref.startsWith('http') ? ref : `/${ref}`
+  return resolveCmsMediaUrl(ref)
 }
 
 /** A design's name without the "Slide n" of the built-in slide it comes from. */

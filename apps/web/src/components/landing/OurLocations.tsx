@@ -1,4 +1,4 @@
-import { BOOKING_URL } from '@attentiveid/shared'
+import { BOOKING_URL, resolveCmsMediaUrl } from '@attentiveid/shared'
 import { motion } from 'framer-motion'
 import { Building2, CalendarCheck2, CalendarClock, Car, ExternalLink, MapPin, Navigation, ShieldCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -60,10 +60,7 @@ export function OurLocations() {
         .map((branch) => {
           const isOpeningSoon = branch.status === 'opening_soon'
           const branchName = branch.name[managed.locale]
-          const ref = branch.media?.reference?.trim()
-          const imageSrc = ref
-            ? (ref.startsWith('/') || ref.startsWith('http') ? ref : `/${ref}`)
-            : undefined
+          const imageSrc = resolveCmsMediaUrl(branch.media?.reference) ?? undefined
           const rawMapsUrl = branch.mapsUrl?.trim()
           const mapsUrl = rawMapsUrl ? sanitizeCmsHref(rawMapsUrl, '#locations') : undefined
           const defaultCtaLabel = isOpeningSoon
@@ -102,7 +99,7 @@ export function OurLocations() {
           description: t(`homepage.locations.${translationKey}.description`, ''),
           address: t(`homepage.locations.${translationKey}.address`, branch.address),
           highlights: Array.isArray(highlights) ? highlights : [],
-          imageSrc: branch.image || undefined,
+          imageSrc: resolveCmsMediaUrl(branch.image) ?? undefined,
           imageWidth: 800,
           imageHeight: 500,
           imageAlt: branchName,

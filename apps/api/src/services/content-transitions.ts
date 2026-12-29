@@ -166,11 +166,58 @@ const psychologistTransitions: Record<PsychologistStatus, readonly PsychologistS
     archived: []
 };
 
+export interface StaleLandingRevisionDetails {
+    currentRevisionId: string | null;
+    activeDraftRevisionId: string | null;
+    publishedRevisionId: string | null;
+    latestRevisionNumber?: number;
+}
+
+export class StaleLandingRevisionError extends Error {
+    readonly code = 'STALE_REVISION' as const;
+    readonly currentRevisionId: string | null;
+    readonly activeDraftRevisionId: string | null;
+    readonly publishedRevisionId: string | null;
+    readonly latestRevisionNumber?: number;
+
+    constructor(details: StaleLandingRevisionDetails, message = 'Stale landing revision.') {
+        super(message);
+        this.name = 'StaleLandingRevisionError';
+        this.currentRevisionId = details.currentRevisionId;
+        this.activeDraftRevisionId = details.activeDraftRevisionId;
+        this.publishedRevisionId = details.publishedRevisionId;
+        this.latestRevisionNumber = details.latestRevisionNumber;
+    }
+}
+
+export interface LandingConcurrencyOptions {
+    expectedRevisionId?: string | null;
+}
+
+const assertExpectedLandingRevision = async (
+    transaction: ContentTransitionTransaction,
+    aggregate: LandingAggregateRecord,
+    expectedRevisionId?: string | null
+) => {
+    if (expectedRevisionId === undefined) return;
+    const currentHead = aggregate.activeDraftRevisionId ?? aggregate.publishedRevisionId;
+    if (currentHead !== expectedRevisionId) {
+        const headRevision = currentHead ? await transaction.getLandingRevision(currentHead) : null;
+        throw new StaleLandingRevisionError({
+            currentRevisionId: currentHead,
+            activeDraftRevisionId: aggregate.activeDraftRevisionId,
+            publishedRevisionId: aggregate.publishedRevisionId,
+            latestRevisionNumber: headRevision?.revisionNumber
+        });
+    }
+};
+
 export const createContentTransitions = (database: ContentTransitionDatabase) => ({
     async createLandingDraft(
         capability: AdminCapability,
         content: LandingContentMutation,
-        basedOnRevisionId: string | null = null
+        basedOnRevisionId: string | null = null,
+        options?: LandingConcurrencyOptions
     ) {
         assertAdmin(capability);
         if (!validateLandingContentMutation(content)) {
@@ -184,25 +231,40 @@ export const createContentTransitions = (database: ContentTransitionDatabase) =>
             if (!aggregate) {
                 throw new Error('Invalid landing content transition.');
             }
+            await assertExpectedLandingRevision(transaction, aggregate, options?.expectedRevisionId);
             if (safeBasedOnRevisionId) {
                 const basedOn = await transaction.getLandingRevision(safeBasedOnRevisionId);
                 if (!basedOn || basedOn.aggregateId !== aggregate.id) {
                     throw new Error('Invalid landing content transition.');
                 }
             }
-            return transaction.createLandingDraft({ content, basedOnRevisionId: safeBasedOnRevisionId });
+            const draft = await transaction.createLandingDraft({ content, basedOnRevisionId: safeBasedOnRevisionId });
+            return {
+                ...draft,
+                publishedRevisionId: aggregate.publishedRevisionId,
+                currentRevisionId: draft.id,
+                hasActiveDraft: true
+            };
         });
     },
 
-    async publishLandingDraft(capability: AdminCapability, revisionId?: string) {
+    async publishLandingDraft(
+        capability: AdminCapability,
+        revisionId?: string,
+        options?: LandingConcurrencyOptions
+    ) {
         assertAdmin(capability);
         return database.transaction(async (transaction) => {
             const aggregate = await transaction.getLandingAggregate();
+            if (!aggregate) {
+                throw new Error('No active landing draft revision to publish.');
+            }
+            await assertExpectedLandingRevision(transaction, aggregate, options?.expectedRevisionId);
             const targetRevisionId = (revisionId && revisionId.trim().length > 0)
                 ? revisionId.trim()
-                : aggregate?.activeDraftRevisionId;
+                : aggregate.activeDraftRevisionId;
 
-            if (!aggregate || !targetRevisionId) {
+            if (!targetRevisionId) {
                 throw new Error('No active landing draft revision to publish.');
             }
 
@@ -219,22 +281,32 @@ export const createContentTransitions = (database: ContentTransitionDatabase) =>
                 publishedAt: timestamp()
             });
             return {
+                id: targetRevisionId,
+                revisionNumber: revision.revisionNumber,
                 aggregateId: aggregate.id,
                 publishedRevisionId: targetRevisionId,
-                status: 'published' as const
+                currentRevisionId: targetRevisionId,
+                hasActiveDraft: false,
+                status: 'published' as const,
+                content: revision.content
             };
         });
     },
 
-    async publishLandingRevision(capability: AdminCapability, revisionId?: string) {
+    async publishLandingRevision(
+        capability: AdminCapability,
+        revisionId?: string,
+        options?: LandingConcurrencyOptions
+    ) {
         const isUuid = revisionId && /^[0-9a-fA-F-]{36}$/.test(revisionId);
-        return this.publishLandingDraft(capability, isUuid ? revisionId : undefined);
+        return this.publishLandingDraft(capability, isUuid ? revisionId : undefined, options);
     },
 
     async saveAndPublishLandingContent(
         capability: AdminCapability,
         content: LandingContentMutation,
-        basedOnRevisionId: string | null = null
+        basedOnRevisionId: string | null = null,
+        options?: LandingConcurrencyOptions
     ) {
         assertAdmin(capability);
         if (!validateLandingContentMutation(content)) {
@@ -248,6 +320,7 @@ export const createContentTransitions = (database: ContentTransitionDatabase) =>
             if (!aggregate) {
                 throw new Error('Invalid landing content transition.');
             }
+            await assertExpectedLandingRevision(transaction, aggregate, options?.expectedRevisionId);
             if (safeBasedOnRevisionId) {
                 const basedOn = await transaction.getLandingRevision(safeBasedOnRevisionId);
                 if (!basedOn || basedOn.aggregateId !== aggregate.id) {
@@ -265,8 +338,11 @@ export const createContentTransitions = (database: ContentTransitionDatabase) =>
             });
             return {
                 id: draft.id,
+                revisionNumber: draft.revisionNumber,
                 aggregateId: aggregate.id,
                 publishedRevisionId: draft.id,
+                currentRevisionId: draft.id,
+                hasActiveDraft: false,
                 status: 'published' as const,
                 content: draft.content
             };
@@ -342,7 +418,8 @@ export const createContentTransitions = (database: ContentTransitionDatabase) =>
     async restoreLandingRevisionToDraft(
         capability: AdminCapability,
         historicalRevisionId: string,
-        sectionKey?: LandingSectionKey
+        sectionKey?: LandingSectionKey,
+        options?: LandingConcurrencyOptions
     ) {
         assertAdmin(capability);
         return database.transaction(async (transaction) => {
@@ -350,6 +427,7 @@ export const createContentTransitions = (database: ContentTransitionDatabase) =>
             if (!aggregate) {
                 throw new Error('Invalid landing content transition.');
             }
+            await assertExpectedLandingRevision(transaction, aggregate, options?.expectedRevisionId);
             const historical = await transaction.getLandingRevision(historicalRevisionId);
             if (!historical || historical.aggregateId !== aggregate.id) {
                 throw new Error('Landing revision not found.');
@@ -365,7 +443,16 @@ export const createContentTransitions = (database: ContentTransitionDatabase) =>
                     content: normalizedHistorical,
                     basedOnRevisionId: historical.id
                 });
-                return { revision: draft, content: draft.content };
+                return {
+                    id: draft.id,
+                    revisionNumber: draft.revisionNumber,
+                    status: draft.status,
+                    publishedRevisionId: aggregate.publishedRevisionId,
+                    currentRevisionId: draft.id,
+                    hasActiveDraft: true,
+                    revision: draft,
+                    content: draft.content
+                };
             }
 
             const baseRevisionId = aggregate.activeDraftRevisionId ?? aggregate.publishedRevisionId;
@@ -394,17 +481,31 @@ export const createContentTransitions = (database: ContentTransitionDatabase) =>
                 content: merged,
                 basedOnRevisionId: base.id
             });
-            return { revision: draft, content: draft.content };
+            return {
+                id: draft.id,
+                revisionNumber: draft.revisionNumber,
+                status: draft.status,
+                publishedRevisionId: aggregate.publishedRevisionId,
+                currentRevisionId: draft.id,
+                hasActiveDraft: true,
+                revision: draft,
+                content: draft.content
+            };
         });
     },
 
-    async restoreAndPublishLandingRevision(capability: AdminCapability, historicalRevisionId: string) {
+    async restoreAndPublishLandingRevision(
+        capability: AdminCapability,
+        historicalRevisionId: string,
+        options?: LandingConcurrencyOptions
+    ) {
         assertAdmin(capability);
         return database.transaction(async (transaction) => {
             const aggregate = await transaction.getLandingAggregate();
             if (!aggregate) {
                 throw new Error('Invalid landing content transition.');
             }
+            await assertExpectedLandingRevision(transaction, aggregate, options?.expectedRevisionId);
             const historical = await transaction.getLandingRevision(historicalRevisionId);
             if (!historical || historical.aggregateId !== aggregate.id) {
                 throw new Error('Landing revision not found.');
@@ -426,8 +527,11 @@ export const createContentTransitions = (database: ContentTransitionDatabase) =>
             });
             return {
                 id: draft.id,
+                revisionNumber: draft.revisionNumber,
                 aggregateId: aggregate.id,
                 publishedRevisionId: draft.id,
+                currentRevisionId: draft.id,
+                hasActiveDraft: false,
                 status: 'published' as const,
                 content: draft.content
             };
@@ -742,13 +846,29 @@ export const createDrizzleContentTransitionDatabase = (
                     fallbackWidth: number,
                     fallbackHeight: number
                 ) => {
-                    const [existingMedia] = await transaction.select({ id: schema.mediaObjects.id })
+                    const [existingMedia] = await transaction.select({
+                        id: schema.mediaObjects.id,
+                        altId: schema.mediaObjects.altId,
+                        altEn: schema.mediaObjects.altEn,
+                    })
                         .from(schema.mediaObjects)
                         .where(eq(schema.mediaObjects.objectKey, media.reference))
                         .limit(1);
 
                     let mediaObjectId = existingMedia?.id;
-                    if (!mediaObjectId) {
+                    if (existingMedia) {
+                        const nextAltId = media.alt?.id?.trim() ?? '';
+                        const nextAltEn = media.alt?.en?.trim() ?? '';
+                        if (nextAltId.length > 0 || nextAltEn.length > 0) {
+                            await transaction.update(schema.mediaObjects)
+                                .set({
+                                    altId: nextAltId || existingMedia.altId,
+                                    altEn: nextAltEn || existingMedia.altEn,
+                                    updatedAt: sql`now()`,
+                                })
+                                .where(eq(schema.mediaObjects.id, existingMedia.id));
+                        }
+                    } else {
                         const [newMedia] = await transaction.insert(schema.mediaObjects)
                             .values({
                                 objectKey: media.reference,
@@ -764,7 +884,7 @@ export const createDrizzleContentTransitionDatabase = (
                     }
 
                     await transaction.insert(schema.mediaAttachments).values({
-                        mediaObjectId,
+                        mediaObjectId: mediaObjectId!,
                         landingRevisionId: revision.id,
                         role,
                         position

@@ -7,11 +7,21 @@ import {
   HIGHLIGHT_VIDEO_MAX_BYTES,
   HIGHLIGHT_VIDEO_MAX_DURATION_SECONDS,
   LANDING_IMAGE_MAX_BYTES,
+  normalizeLandingContentMutation,
+  resolveLandingSectionOrder,
   type LandingContentMutation,
   validateLandingContentMutation,
 } from '@attentiveid/shared'
 import { createRoleGuardPlugin } from '../security/role-guard'
 import { createAdminCapability } from '../services/authorization-capability'
+import {
+  StaleLandingRevisionError,
+  type LandingConcurrencyOptions,
+} from '../services/content-transitions'
+import type {
+  LandingContentRead,
+  LandingDraftOrPublishedState,
+} from '../repositories/landing-content.repository'
 import type { AuthTokenService, AuthUserRepository } from './auth'
 import * as schema from '../db/schema'
 import { extractImageDimensions, extractVideoMetadata } from '../services/image-metadata'
@@ -28,6 +38,9 @@ export interface LandingCmsRoutesDependencies {
   userRepository: Pick<AuthUserRepository, 'findById'>
   landingContentRepository?: {
     getDraftOrPublished?: () => Promise<LandingContentMutation | null>
+    getDraftOrPublishedState?: () => Promise<LandingDraftOrPublishedState | null>
+    getPublished?: () => Promise<LandingContentRead | null>
+    getRevision?: (id: string) => Promise<LandingContentRead | null>
   }
   previewCapabilities?: {
     issue?: (capability: any, landingRevisionId: string, ttlSeconds?: number) => Promise<{ token: string; expiresAt: string }>
@@ -40,6 +53,64 @@ const hasNonEmptyPayload = (body: unknown): boolean => (
   body !== undefined
   && body !== null
   && !(typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === 0)
+)
+
+export interface ExtractedLandingMutationRequest {
+  expectedRevisionId: string | null
+  content: unknown
+  hasContent: boolean
+}
+
+export const extractLandingMutationRequest = (
+  body: unknown,
+  request?: Request,
+): ExtractedLandingMutationRequest => {
+  const rawHeader = request?.headers?.get?.('x-expected-revision-id')
+  const headerRevisionId = typeof rawHeader === 'string' && rawHeader.trim().length > 0
+    ? rawHeader.trim()
+    : null
+
+  const isRecord = Boolean(body && typeof body === 'object' && !Array.isArray(body))
+  const record = isRecord ? (body as Record<string, unknown>) : null
+  const isEnvelope = Boolean(
+    record
+    && !('sections' in record)
+    && ('expectedRevisionId' in record || 'content' in record)
+  )
+
+  const bodyRevisionId = isEnvelope && typeof record?.expectedRevisionId === 'string' && record.expectedRevisionId.trim().length > 0
+    ? record.expectedRevisionId.trim()
+    : null
+
+  const expectedRevisionId = bodyRevisionId ?? headerRevisionId
+  const content = isEnvelope ? record?.content : body
+  const hasContent = hasNonEmptyPayload(content)
+
+  return { expectedRevisionId, content, hasContent }
+}
+
+const MISSING_EXPECTED_REVISION_RESPONSE = {
+  status: 'badRequest',
+  code: 'MISSING_EXPECTED_REVISION',
+  message: 'expectedRevisionId wajib disertakan untuk mencegah penimpaan revisi.',
+} as const
+
+const toStaleRevisionResponse = (err: unknown) => {
+  const errorRecord = err as Partial<StaleLandingRevisionError> | null | undefined
+  return {
+    status: 'conflict',
+    code: 'STALE_REVISION',
+    message: 'Editor Anda sudah tertinggal karena admin lain telah menyimpan perubahan baru. Muat versi terbaru terlebih dahulu.',
+    currentRevisionId: errorRecord?.currentRevisionId ?? null,
+    activeDraftRevisionId: errorRecord?.activeDraftRevisionId ?? null,
+    publishedRevisionId: errorRecord?.publishedRevisionId ?? null,
+    latestRevisionNumber: errorRecord?.latestRevisionNumber,
+  }
+}
+
+const isStaleRevisionError = (err: unknown): boolean => (
+  err instanceof StaleLandingRevisionError
+  || (typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'STALE_REVISION')
 )
 
 const collectLandingValidationErrors = (body: unknown): string[] => {
@@ -71,12 +142,19 @@ const resolveLandingMediaSlug = (body: {
   return rawSlug.replace(/[^a-z0-9_-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '') || safeSectionKey
 }
 
-const publishRevisionTransition = async (contentTransitions: any, adminCap: any, revisionId?: string) => {
+const publishRevisionTransition = async (
+  contentTransitions: any,
+  adminCap: any,
+  revisionId?: string,
+  options?: LandingConcurrencyOptions,
+) => {
   if (typeof contentTransitions.publishLandingDraft === 'function') {
-    await contentTransitions.publishLandingDraft(adminCap, revisionId)
-  } else if (typeof contentTransitions.publishLandingRevision === 'function') {
-    await contentTransitions.publishLandingRevision(adminCap, revisionId)
+    return contentTransitions.publishLandingDraft(adminCap, revisionId, options)
   }
+  if (typeof contentTransitions.publishLandingRevision === 'function') {
+    return contentTransitions.publishLandingRevision(adminCap, revisionId, options)
+  }
+  return undefined
 }
 
 export const createLandingCmsRoutes = (dependencies: LandingCmsRoutesDependencies) => {
@@ -87,14 +165,29 @@ export const createLandingCmsRoutes = (dependencies: LandingCmsRoutesDependencie
   const db = dependencies.db || getDefaultDb()
 
   const NO_BASE = 'Konten beranda belum bisa dibaca, jadi perubahan testimoni belum disimpan.'
+  const readBaseState = async (): Promise<LandingDraftOrPublishedState | null> => {
+    if (dependencies.landingContentRepository?.getDraftOrPublishedState) {
+      return dependencies.landingContentRepository.getDraftOrPublishedState()
+    }
+    return null
+  }
+  const readBaseContent = async (): Promise<LandingContentMutation | null> => {
+    const state = await readBaseState()
+    if (state?.content) return state.content
+    return (await dependencies.landingContentRepository?.getDraftOrPublished?.()) ?? null
+  }
+
   /** A custom account with testimonials but not landing content changes that one section; the rest stays as saved. */
   const withinGrant = async (user: unknown, incoming: LandingContentMutation): Promise<LandingContentMutation | null> => {
     if (customMay(user, 'landing', 'U')) return incoming
-    const base: LandingContentMutation | null = (await dependencies.landingContentRepository?.getDraftOrPublished?.()) ?? null
+    const base = await readBaseContent()
     const section = incoming.sections.find((entry) => entry.key === 'clientStories')
     if (!base || !section) return null
     const sections = base.sections.map((entry) => (entry.key === 'clientStories' ? section : entry)) as LandingContentMutation['sections']
-    return { ...base, sections }
+    return {
+      ...(base.sectionOrder ? { sectionOrder: base.sectionOrder } : {}),
+      sections,
+    }
   }
 
   return new Elysia({ name: 'landing-cms-routes' })
@@ -102,51 +195,109 @@ export const createLandingCmsRoutes = (dependencies: LandingCmsRoutesDependencie
     .get(
       '/api/admin/landing',
       async () => {
+        if (dependencies.landingContentRepository?.getDraftOrPublishedState) {
+          const state = await dependencies.landingContentRepository.getDraftOrPublishedState()
+          if (state) {
+            return {
+              status: 'success',
+              content: state.content,
+              revision: state.revision,
+              activeDraftRevisionId: state.activeDraftRevisionId,
+              publishedRevisionId: state.publishedRevisionId,
+              currentRevisionId: state.activeDraftRevisionId ?? state.publishedRevisionId ?? state.currentRevisionId,
+              hasActiveDraft: state.activeDraftRevisionId !== null,
+            }
+          }
+        }
         if (dependencies.landingContentRepository?.getDraftOrPublished) {
           const content = await dependencies.landingContentRepository.getDraftOrPublished()
           if (content) {
-            return { status: 'success', content }
+            return {
+              status: 'success',
+              content,
+              revision: null,
+              activeDraftRevisionId: null,
+              publishedRevisionId: null,
+              currentRevisionId: null,
+              hasActiveDraft: false,
+            }
           }
         }
-        return { status: 'success', content: null }
+        return {
+          status: 'success',
+          content: null,
+          revision: null,
+          activeDraftRevisionId: null,
+          publishedRevisionId: null,
+          currentRevisionId: null,
+          hasActiveDraft: false,
+        }
       },
       {
         requireRole: ['admin'],
         detail: {
           tags: ['Landing CMS'],
           summary: 'Get active landing content draft or published revision',
-          description: 'Returns the full 9-section landing content mutation object for admin editor.',
+          description: 'Returns the full 10-section landing content mutation object for admin editor.',
         },
       }
     )
     .put(
       '/api/admin/landing/draft',
-      async ({ body, currentUser, set }: any) => {
-        const validationErrors = collectLandingValidationErrors(body)
+      async ({ body, currentUser, request, set }: any) => {
+        const { expectedRevisionId, content } = extractLandingMutationRequest(body, request)
+        if (!expectedRevisionId) {
+          set.status = 400
+          return MISSING_EXPECTED_REVISION_RESPONSE
+        }
+
+        const validationErrors = collectLandingValidationErrors(content)
         if (validationErrors.length > 0) {
           set.status = 400
           return {
             status: 'badRequest',
             message: `Validasi gagal: ${validationErrors[0]}`,
             errors: validationErrors,
-            issues: getLandingContentValidationIssues(body),
+            issues: getLandingContentValidationIssues(content),
           }
         }
 
-        const input = await withinGrant(currentUser, body as LandingContentMutation)
+        const input = await withinGrant(currentUser, content as LandingContentMutation)
         if (!input) {
           set.status = 409
           return { status: 'error', message: NO_BASE }
         }
         if (!dependencies.contentTransitions) {
-          return { status: 'success' }
+          return {
+            status: 'success',
+            currentRevisionId: expectedRevisionId,
+            hasActiveDraft: true,
+            publishedRevisionId: null,
+          }
         }
 
         try {
           const adminCap = createAdminCapability(currentUser.id)
-          const revision = await dependencies.contentTransitions.createLandingDraft(adminCap, input)
-          return { status: 'success', revision }
+          const revision = await dependencies.contentTransitions.createLandingDraft(
+            adminCap,
+            input,
+            expectedRevisionId,
+            { expectedRevisionId },
+          )
+          const currentRevisionId = revision?.currentRevisionId ?? revision?.id ?? expectedRevisionId
+          const publishedRevisionId = revision?.publishedRevisionId ?? null
+          return {
+            status: 'success',
+            revision,
+            currentRevisionId,
+            hasActiveDraft: true,
+            publishedRevisionId,
+          }
         } catch (err: any) {
+          if (isStaleRevisionError(err)) {
+            set.status = 409
+            return toStaleRevisionResponse(err)
+          }
           const msg = String(err?.message || '')
           if (err?.code === '23505' || msg.includes('duplicate key') || msg.includes('unique constraint')) {
             set.status = 409
@@ -168,51 +319,135 @@ export const createLandingCmsRoutes = (dependencies: LandingCmsRoutesDependencie
     )
     .post(
       '/api/admin/landing/publish',
-      async ({ body, currentUser, set }: any) => {
-        const payloadProvided = hasNonEmptyPayload(body)
-        if (payloadProvided) {
-          const validationErrors = collectLandingValidationErrors(body)
+      async ({ body, currentUser, request, set }: any) => {
+        const { expectedRevisionId, content, hasContent } = extractLandingMutationRequest(body, request)
+        if (!expectedRevisionId) {
+          set.status = 400
+          return MISSING_EXPECTED_REVISION_RESPONSE
+        }
+
+        if (hasContent) {
+          const validationErrors = collectLandingValidationErrors(content)
           if (validationErrors.length > 0) {
             set.status = 400
             return {
               status: 'badRequest',
               message: `Validasi gagal: ${validationErrors[0]}`,
               errors: validationErrors,
-              issues: getLandingContentValidationIssues(body),
+              issues: getLandingContentValidationIssues(content),
+            }
+          }
+        } else if (!customMay(currentUser, 'landing', 'U')) {
+          const baseState = await readBaseState()
+          const activeDraft = baseState?.hasActiveDraft
+            ? baseState.content
+            : await dependencies.landingContentRepository?.getDraftOrPublished?.()
+          const publishedRead = await dependencies.landingContentRepository?.getPublished?.()
+          const publishedContent = publishedRead?.content
+            ?? (baseState?.publishedRevisionId && dependencies.landingContentRepository?.getRevision
+              ? (await dependencies.landingContentRepository.getRevision(baseState.publishedRevisionId))?.content
+              : null)
+          if (activeDraft && publishedContent) {
+            const draftNorm = normalizeLandingContentMutation(activeDraft)
+            const pubNorm = normalizeLandingContentMutation(publishedContent)
+            const orderChanged = JSON.stringify(resolveLandingSectionOrder(draftNorm))
+              !== JSON.stringify(resolveLandingSectionOrder(pubNorm))
+            const nonStoriesChanged = JSON.stringify(draftNorm.sections.filter((s) => s.key !== 'clientStories'))
+              !== JSON.stringify(pubNorm.sections.filter((s) => s.key !== 'clientStories'))
+            if (orderChanged || nonStoriesChanged) {
+              set.status = 403
+              return {
+                status: 'forbidden',
+                message: 'Akun Anda hanya diizinkan menerbitkan perubahan Testimoni.',
+              }
             }
           }
         }
 
-        let payload = body
-        if (payloadProvided) {
-          payload = await withinGrant(currentUser, body as LandingContentMutation)
-          if (!payload) {
+        let payload: LandingContentMutation | undefined
+        if (hasContent) {
+          const granted = await withinGrant(currentUser, content as LandingContentMutation)
+          if (!granted) {
             set.status = 409
             return { status: 'error', message: NO_BASE }
           }
+          payload = granted
         }
 
         if (!dependencies.contentTransitions) {
-          return { status: 'success' }
+          return {
+            status: 'success',
+            revisionId: expectedRevisionId,
+            currentRevisionId: expectedRevisionId,
+            publishedRevisionId: expectedRevisionId,
+            hasActiveDraft: false,
+          }
         }
 
         try {
           const adminCap = createAdminCapability(currentUser.id)
 
-          if (payloadProvided) {
+          if (hasContent && payload) {
             if (typeof dependencies.contentTransitions.saveAndPublishLandingContent === 'function') {
-              const published = await dependencies.contentTransitions.saveAndPublishLandingContent(adminCap, payload)
-              return { status: 'success', revisionId: published?.id, content: published?.content }
+              const published = await dependencies.contentTransitions.saveAndPublishLandingContent(
+                adminCap,
+                payload,
+                expectedRevisionId,
+                { expectedRevisionId },
+              )
+              const revisionId = published?.publishedRevisionId ?? published?.id ?? expectedRevisionId
+              return {
+                status: 'success',
+                revisionId,
+                currentRevisionId: revisionId,
+                publishedRevisionId: revisionId,
+                hasActiveDraft: false,
+                content: published?.content,
+              }
             }
-            const draft = await dependencies.contentTransitions.createLandingDraft(adminCap, payload)
+            const draft = await dependencies.contentTransitions.createLandingDraft(
+              adminCap,
+              payload,
+              expectedRevisionId,
+              { expectedRevisionId },
+            )
             const draftId = draft?.id
-            await publishRevisionTransition(dependencies.contentTransitions, adminCap, draftId)
-            return { status: 'success', revisionId: draftId, content: draft?.content }
+            await publishRevisionTransition(
+              dependencies.contentTransitions,
+              adminCap,
+              draftId,
+              draftId ? { expectedRevisionId: draftId } : undefined,
+            )
+            return {
+              status: 'success',
+              revisionId: draftId,
+              currentRevisionId: draftId ?? expectedRevisionId,
+              publishedRevisionId: draftId ?? expectedRevisionId,
+              hasActiveDraft: false,
+              content: draft?.content,
+            }
           }
 
-          await publishRevisionTransition(dependencies.contentTransitions, adminCap)
-          return { status: 'success' }
+          const published = await publishRevisionTransition(
+            dependencies.contentTransitions,
+            adminCap,
+            undefined,
+            { expectedRevisionId },
+          )
+          const publishedId = published?.publishedRevisionId ?? published?.id ?? expectedRevisionId
+          return {
+            status: 'success',
+            revisionId: publishedId,
+            currentRevisionId: publishedId,
+            publishedRevisionId: publishedId,
+            hasActiveDraft: false,
+            ...(published?.content ? { content: published.content } : {}),
+          }
         } catch (err: any) {
+          if (isStaleRevisionError(err)) {
+            set.status = 409
+            return toStaleRevisionResponse(err)
+          }
           const msg = String(err?.message || '')
           if (err?.code === '23505' || msg.includes('duplicate key') || msg.includes('unique constraint')) {
             set.status = 409
@@ -234,40 +469,62 @@ export const createLandingCmsRoutes = (dependencies: LandingCmsRoutesDependencie
     )
     .post(
       '/api/admin/landing/preview',
-      async ({ body, currentUser, set }: any) => {
+      async ({ body, currentUser, request, set }: any) => {
         if (!dependencies.previewCapabilities?.issue) {
           set.status = 500
           return { status: 'error', message: 'Preview capability service tidak tersedia.' }
         }
 
-        const payloadProvided = hasNonEmptyPayload(body)
-        if (payloadProvided) {
-          const validationErrors = collectLandingValidationErrors(body)
+        const { expectedRevisionId, content, hasContent } = extractLandingMutationRequest(body, request)
+        let grantedPayload: LandingContentMutation | undefined
+        if (hasContent) {
+          if (!expectedRevisionId) {
+            set.status = 400
+            return MISSING_EXPECTED_REVISION_RESPONSE
+          }
+          const validationErrors = collectLandingValidationErrors(content)
           if (validationErrors.length > 0) {
             set.status = 400
             return {
               status: 'badRequest',
               message: `Validasi gagal sebelum pratinjau: ${validationErrors[0]}`,
               errors: validationErrors,
-              issues: getLandingContentValidationIssues(body),
+              issues: getLandingContentValidationIssues(content),
             }
           }
+          const granted = await withinGrant(currentUser, content as LandingContentMutation)
+          if (!granted) {
+            set.status = 409
+            return { status: 'error', message: NO_BASE }
+          }
+          grantedPayload = granted
         }
 
         try {
           const adminCap = createAdminCapability(currentUser.id)
           let targetRevisionId: string | undefined
+          let publishedRevisionId: string | null = null
 
-          if (payloadProvided && dependencies.contentTransitions?.createLandingDraft) {
-            const draft = await dependencies.contentTransitions.createLandingDraft(adminCap, body)
+          if (hasContent && grantedPayload && dependencies.contentTransitions?.createLandingDraft) {
+            const draft = await dependencies.contentTransitions.createLandingDraft(
+              adminCap,
+              grantedPayload,
+              expectedRevisionId,
+              { expectedRevisionId },
+            )
             targetRevisionId = draft?.id
+            publishedRevisionId = draft?.publishedRevisionId ?? null
           } else {
             const [aggregate] = await db
-              .select({ activeDraftRevisionId: schema.landingAggregates.activeDraftRevisionId })
+              .select({
+                activeDraftRevisionId: schema.landingAggregates.activeDraftRevisionId,
+                publishedRevisionId: schema.landingAggregates.publishedRevisionId,
+              })
               .from(schema.landingAggregates)
               .where(eq(schema.landingAggregates.singletonKey, true))
               .limit(1)
             targetRevisionId = aggregate?.activeDraftRevisionId ?? undefined
+            publishedRevisionId = aggregate?.publishedRevisionId ?? null
           }
 
           if (!targetRevisionId) {
@@ -284,8 +541,20 @@ export const createLandingCmsRoutes = (dependencies: LandingCmsRoutesDependencie
             capability: issued.token,
             expiresAt: issued.expiresAt,
             revisionId: targetRevisionId,
+            currentRevisionId: targetRevisionId,
+            hasActiveDraft: true,
+            publishedRevisionId,
           }
         } catch (err: any) {
+          if (isStaleRevisionError(err)) {
+            set.status = 409
+            return toStaleRevisionResponse(err)
+          }
+          const msg = String(err?.message || '')
+          if (err?.code === '23505' || msg.includes('duplicate key') || msg.includes('unique constraint')) {
+            set.status = 409
+            return { status: 'error', message: 'Terjadi konflik pembaruan draft bersamaan. Silakan coba pratinjau kembali.' }
+          }
           set.status = 400
           return { status: 'error', message: err?.message || 'Gagal membuat tautan pratinjau draft.' }
         }

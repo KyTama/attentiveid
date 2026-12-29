@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { isVideoMediaReference, type HeroSlideItem, type LandingMedia } from '@attentiveid/shared'
+import type { CmsLocaleMode } from '@/components/cms'
 import { HERO_ELEMENTS, type HeroElement } from '@/features/content/hero-elements'
 import {
   getHighlightVideoSoftWarning,
@@ -29,16 +30,25 @@ export function withElement(slide: HeroSlideItem, key: string, change: Partial<O
 
 interface Props {
   slide: HeroSlideItem
+  localeMode?: CmsLocaleMode
   /** Apply a change to the slide as it is now (uploads finish later, after other typing). */
   onChange: (update: (slide: HeroSlideItem) => HeroSlideItem) => void
+  onCoalescedChange?: (nextSlide: HeroSlideItem, coalesceKey: string) => void
   upload: (file: File, name: string) => Promise<LandingMedia>
 }
 
 /** The slide's English photo, and a switch / wording / picture for every part of the slide. */
-export function HeroSlideElementsEditor({ slide, onChange, upload }: Props) {
+export function HeroSlideElementsEditor({
+  slide,
+  localeMode = 'dual',
+  onChange,
+  onCoalescedChange,
+  upload,
+}: Props) {
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [revealedLocales, setRevealedLocales] = useState<Record<string, Language | null>>({})
   const overrides = new Map((slide.elements ?? []).map((element) => [element.key, element]))
 
   const send = async (name: string, file: File, apply: (media: LandingMedia) => void) => {
@@ -104,22 +114,69 @@ export function HeroSlideElementsEditor({ slide, onChange, upload }: Props) {
   const wording = (element: HeroElement) => {
     const own = overrides.get(element.key)?.text
     const long = element.key === 'focusList' || element.key === 'quoteText' || (element.text?.id.length ?? 0) > 30 || element.text?.id.includes('\n')
+    const revealedOther = revealedLocales[element.key] ?? null
+    const showId = localeMode === 'dual' || localeMode === 'id' || revealedOther === 'id'
+    const showEn = localeMode === 'dual' || localeMode === 'en' || revealedOther === 'en'
+    const otherLocale: Language | null =
+      localeMode === 'id' ? 'en' : localeMode === 'en' ? 'id' : null
+    const hasOtherOverride = Boolean(
+      otherLocale && own && own[otherLocale].trim().length > 0,
+    )
+    const activeLocales = (['id', 'en'] as const).filter((lang) =>
+      lang === 'id' ? showId : showEn,
+    )
+
     return (
-      <div className="grid gap-2 @[30rem]/elements:grid-cols-2">
-        {(['id', 'en'] as const).map((language) => {
-          const props = {
-            'aria-label': `${element.label} (${LANGUAGE_NAMES[language]})`,
-            className: inputClass,
-            // The built-in wording is shown as the value, so staff edit the real text instead of retyping it.
-            value: own?.[language] ?? element.text?.[language] ?? '',
-            onChange: (event: { target: { value: string } }) => {
-              const base = own ?? element.text ?? { id: '', en: '' }
-              const text = { ...base, [language]: event.target.value }
-              onChange((current) => withElement(current, element.key, { text: text.id || text.en ? text : undefined }))
-            },
+      <div className="space-y-1.5">
+        {otherLocale && hasOtherOverride && (
+          <div className="flex items-center justify-end">
+            <button
+              type="button"
+              onClick={() =>
+                setRevealedLocales((prev) => ({
+                  ...prev,
+                  [element.key]: prev[element.key] === otherLocale ? null : otherLocale,
+                }))
+              }
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 transition-colors hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-500"
+            >
+              {revealedOther === otherLocale
+                ? `Sembunyikan ${otherLocale.toUpperCase()}`
+                : `${otherLocale.toUpperCase()} kustom`}
+            </button>
+          </div>
+        )}
+        <div
+          className={
+            activeLocales.length > 1
+              ? 'grid gap-2 @[30rem]/elements:grid-cols-2'
+              : 'grid grid-cols-1 gap-2'
           }
-          return long ? <textarea key={language} rows={3} {...props} /> : <input key={language} type="text" {...props} />
-        })}
+        >
+          {activeLocales.map((language) => {
+            const props = {
+              'aria-label': `${element.label} (${LANGUAGE_NAMES[language]})`,
+              className: inputClass,
+              // The built-in wording is shown as the value, so staff edit the real text instead of retyping it.
+              value: own?.[language] ?? element.text?.[language] ?? '',
+              onChange: (event: { target: { value: string } }) => {
+                const base = own ?? element.text ?? { id: '', en: '' }
+                const text = { ...base, [language]: event.target.value }
+                const nextText = text.id || text.en ? text : undefined
+                if (onCoalescedChange) {
+                  const nextSlide = withElement(slide, element.key, { text: nextText })
+                  onCoalescedChange(
+                    nextSlide,
+                    `hero.slide.${slide.id}.el.${element.key}.${language}`,
+                  )
+                } else {
+                  onChange((current) => withElement(current, element.key, { text: nextText }))
+                }
+              },
+            }
+            return long ? <textarea key={language} rows={3} {...props} /> : <input key={language} type="text" {...props} />
+          })}
+        </div>
         {own && element.text && (
           <button
             className="cursor-pointer justify-self-start text-xs font-semibold text-slate-500 underline"

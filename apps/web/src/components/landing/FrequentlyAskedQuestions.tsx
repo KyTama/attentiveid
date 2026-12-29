@@ -1,3 +1,4 @@
+import { getMediaFallback, resolveCmsMediaUrl } from '@attentiveid/shared'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Minus, Plus } from 'lucide-react'
 import { useState } from 'react'
@@ -34,14 +35,13 @@ export function FrequentlyAskedQuestions() {
           <p className="mt-4 max-w-md text-base leading-relaxed font-[450] text-secondary sm:text-lg">{managed?.section.description[managed.locale] ?? t('homepage.faq.description')}</p>
           {(() => {
             const sectionMedia = managed?.section.media
-            const faqImageSrc = sectionMedia?.reference
-              ? (sectionMedia.reference.startsWith('/') ? sectionMedia.reference : `/${sectionMedia.reference}`)
-              : '/images/figma/faq-room.webp'
+            const fallbackMedia = getMediaFallback('faq')
+            const faqImageSrc = resolveCmsMediaUrl(sectionMedia?.reference) ?? fallbackMedia.src
             const faqImageAlt = (sectionMedia?.alt && managed?.locale && sectionMedia.alt[managed.locale])
               ? sectionMedia.alt[managed.locale]
               : ''
-            const faqImageWidth = sectionMedia?.width ?? 538
-            const faqImageHeight = sectionMedia?.height ?? 410
+            const faqImageWidth = sectionMedia?.width ?? fallbackMedia.width
+            const faqImageHeight = sectionMedia?.height ?? fallbackMedia.height
 
             return (
               <img

@@ -1,3 +1,4 @@
+import { getMediaFallback, resolveCmsMediaUrl } from '@attentiveid/shared'
 import { Check } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useLandingSection } from '@/features/content/landing-content-context'
@@ -8,11 +9,6 @@ interface JourneyStep {
   points: string[]
   title: string
 }
-const journeyImages = [
-  { height: 500, src: '/images/journey/find-your-fit.webp', width: 800 },
-  { height: 500, src: '/images/journey/choose-how-to-meet.webp', width: 800 },
-  { height: 500, src: '/images/journey/connect-at-your-pace.webp', width: 800 },
-] as const
 
 export function CareJourney() {
   const { t } = useTranslation()
@@ -64,12 +60,10 @@ export function CareJourney() {
         </div>
         <ol className="mt-12 grid gap-6 lg:grid-cols-3">
           {steps.map((step, stepIndex) => {
-            const defaultImage = journeyImages[stepIndex]
-            const stepImageSrc = step.media?.reference
-              ? (step.media.reference.startsWith('/') ? step.media.reference : `/${step.media.reference}`)
-              : defaultImage?.src
-            const stepImageWidth = step.media?.width ?? defaultImage?.width ?? 800
-            const stepImageHeight = step.media?.height ?? defaultImage?.height ?? 500
+            const defaultImage = getMediaFallback('care-journey', stepIndex)
+            const stepImageSrc = resolveCmsMediaUrl(step.media?.reference) ?? defaultImage.src
+            const stepImageWidth = step.media?.width ?? defaultImage.width
+            const stepImageHeight = step.media?.height ?? defaultImage.height
 
             return (
               <li className="group flex min-h-[34rem] flex-col rounded-xl border border-secondary/10 bg-white/55 p-6 sm:p-8 transition-colors hover:border-secondary/25 shadow-2xs hover:shadow-xs" key={step.id}>

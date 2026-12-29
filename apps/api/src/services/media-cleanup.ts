@@ -72,25 +72,35 @@ export async function sweepAbandonedVersionedMedia(
     );
     if (versioned.length === 0) return 0;
 
-    const deletedIds: string[] = [];
-    for (const row of versioned) {
-      deleteVersionedMediaFile(row.objectKey);
-      deletedIds.push(row.id);
-    }
+    const candidateIds = versioned.map((row) => row.id);
 
-    await db
+    // Execute guarded atomic DB deletion FIRST so an asset referenced by a concurrent save
+    // is never unlinked from disk before the DB guard runs (TOCTOU fix).
+    const deletedRows = await db
       .delete(schema.mediaObjects)
       .where(and(
-        inArray(schema.mediaObjects.id, deletedIds),
+        inArray(schema.mediaObjects.id, candidateIds),
+        eq(schema.mediaObjects.lifecycle, 'active'),
+        lt(schema.mediaObjects.createdAt, cutoffIso),
         sql`not exists (
           select 1 from ${schema.mediaAttachments}
           where ${schema.mediaAttachments.mediaObjectId} = ${schema.mediaObjects.id}
         )`,
         notMentionedInContent,
         notUsedByTeam
-      ));
+      ))
+      .returning({
+        id: schema.mediaObjects.id,
+        objectKey: schema.mediaObjects.objectKey,
+      });
 
-    return deletedIds.length;
+    for (const row of deletedRows) {
+      if (row.objectKey) {
+        deleteVersionedMediaFile(row.objectKey);
+      }
+    }
+
+    return deletedRows.length;
   } catch {
     return 0;
   }

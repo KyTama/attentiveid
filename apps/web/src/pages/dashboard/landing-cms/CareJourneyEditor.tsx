@@ -8,6 +8,7 @@ import {
   BilingualField,
   MediaPickerField,
   RepeaterList,
+  reindexPositions,
 } from '@/components/cms'
 import { Button } from '@/components/ui/button'
 import { useTx } from '@/features/i18n/use-tx'
@@ -103,6 +104,19 @@ export function CareJourneyEditor({
                 },
               ],
             }))
+          }
+          onDuplicate={(idx) =>
+            onCommitChange((prev) => {
+              const source = prev.items[idx]
+              if (!source || prev.items.length >= LANDING_REPEATER_BOUNDS.careJourney.max) return prev
+              const cloned = {
+                ...structuredClone(source),
+                id: generateSafeCmsId('journey'),
+              }
+              const nextItems = [...prev.items]
+              nextItems.splice(idx + 1, 0, cloned)
+              return { ...prev, items: reindexPositions(nextItems) }
+            })
           }
           onReorder={(nextItems) =>
             onCommitChange((prev) => ({ ...prev, items: nextItems }))

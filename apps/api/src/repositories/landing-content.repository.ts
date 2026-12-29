@@ -24,10 +24,30 @@ export interface LandingRevisionProjection {
     content: LandingContentMutation;
 }
 
+export interface LandingDraftOrPublishedState {
+    content: LandingContentMutation;
+    revision: {
+        id: string;
+        revisionNumber: number;
+        status: LandingRevisionStatus;
+        createdAt: string;
+        publishedAt: string | null;
+    };
+    activeDraftRevisionId: string | null;
+    publishedRevisionId: string | null;
+    currentRevisionId: string;
+    hasActiveDraft: boolean;
+}
+
 export interface LandingContentSource {
     findPublished(): Promise<LandingRevisionProjection | null>;
     findRevisionById(id: string): Promise<LandingRevisionProjection | null>;
     findDraftOrPublished?(): Promise<LandingRevisionProjection | null>;
+    findDraftOrPublishedState?(): Promise<{
+        projection: LandingRevisionProjection | null;
+        activeDraftRevisionId: string | null;
+        publishedRevisionId: string | null;
+    }>;
 }
 
 export interface LandingContentRead {
@@ -225,6 +245,58 @@ export const createLandingContentRepository = (source: LandingContentSource) => 
         }
         const published = await source.findPublished();
         return published?.content ?? null;
+    },
+
+    async getDraftOrPublishedState(): Promise<LandingDraftOrPublishedState | null> {
+        if (source.findDraftOrPublishedState) {
+            const state = await source.findDraftOrPublishedState();
+            const projection = state.projection;
+            if (!projection || !validateLandingContentMutation(projection.content)) {
+                return null;
+            }
+            const activeDraftRevisionId = state.activeDraftRevisionId;
+            const publishedRevisionId = state.publishedRevisionId;
+            const currentRevisionId = activeDraftRevisionId ?? publishedRevisionId ?? projection.id;
+            return {
+                content: projection.content,
+                revision: {
+                    id: projection.id,
+                    revisionNumber: projection.revisionNumber,
+                    status: projection.status,
+                    createdAt: projection.createdAt,
+                    publishedAt: projection.publishedAt,
+                },
+                activeDraftRevisionId,
+                publishedRevisionId,
+                currentRevisionId,
+                hasActiveDraft: activeDraftRevisionId !== null,
+            };
+        }
+
+        const draftOrPublished = source.findDraftOrPublished ? await source.findDraftOrPublished() : null;
+        const published = await source.findPublished();
+        const target = draftOrPublished ?? published;
+        if (!target || !validateLandingContentMutation(target.content)) {
+            return null;
+        }
+        const activeDraftRevisionId = target.status === 'draft' ? target.id : null;
+        const publishedRevisionId = published?.status === 'published'
+            ? published.id
+            : (target.status === 'published' ? target.id : null);
+        return {
+            content: target.content,
+            revision: {
+                id: target.id,
+                revisionNumber: target.revisionNumber,
+                status: target.status,
+                createdAt: target.createdAt,
+                publishedAt: target.publishedAt,
+            },
+            activeDraftRevisionId,
+            publishedRevisionId,
+            currentRevisionId: activeDraftRevisionId ?? publishedRevisionId ?? target.id,
+            hasActiveDraft: activeDraftRevisionId !== null,
+        };
     }
 });
 
@@ -570,6 +642,29 @@ export const createDrizzleLandingContentSource = (
         });
         const target = aggregate?.activeDraftRevision ?? aggregate?.publishedRevision;
         return toProjection(target as DrizzleLandingRevisionRow | null | undefined);
+    },
+
+    async findDraftOrPublishedState() {
+        const aggregate = await database.query.landingAggregates.findFirst({
+            where: eq(schema.landingAggregates.singletonKey, true),
+            with: {
+                activeDraftRevision: { with: revisionWithContent() },
+                publishedRevision: { with: revisionWithContent() }
+            }
+        });
+        if (!aggregate) {
+            return {
+                projection: null,
+                activeDraftRevisionId: null,
+                publishedRevisionId: null,
+            };
+        }
+        const target = aggregate.activeDraftRevision ?? aggregate.publishedRevision;
+        return {
+            projection: toProjection(target as DrizzleLandingRevisionRow | null | undefined),
+            activeDraftRevisionId: aggregate.activeDraftRevisionId ?? null,
+            publishedRevisionId: aggregate.publishedRevisionId ?? null,
+        };
     },
 
     async findRevisionById(id) {

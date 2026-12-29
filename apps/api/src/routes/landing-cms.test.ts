@@ -198,7 +198,10 @@ describe('landing CMS API routes (/api/admin/landing)', () => {
     const adminRes = await app.handle(
       new Request('http://localhost/api/admin/landing/publish', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${adminToken}` },
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'X-Expected-Revision-Id': 'rev-1',
+        },
       })
     )
     expect(adminRes.status).toBe(200)
@@ -266,7 +269,8 @@ describe('landing CMS API routes (/api/admin/landing)', () => {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json'
+          'Content-Type': 'application/json',
+          'X-Expected-Revision-Id': 'rev-1',
         },
         body: JSON.stringify(validLandingContent)
       })
@@ -303,6 +307,7 @@ describe('landing CMS API routes (/api/admin/landing)', () => {
         headers: {
           Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
+          'X-Expected-Revision-Id': 'rev-1',
         },
         body: JSON.stringify({ content: { sections: [] } }),
       })
@@ -333,6 +338,7 @@ describe('landing CMS API routes (/api/admin/landing)', () => {
         headers: {
           Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
+          'X-Expected-Revision-Id': 'rev-1',
         },
         body: JSON.stringify(invalidPayload),
       })
@@ -371,6 +377,7 @@ describe('landing CMS API routes (/api/admin/landing)', () => {
         headers: {
           Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
+          'X-Expected-Revision-Id': 'rev-1',
         },
         body: JSON.stringify(invalidPayload),
       })
@@ -439,6 +446,7 @@ describe('landing CMS API routes (/api/admin/landing)', () => {
         headers: {
           Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
+          'X-Expected-Revision-Id': 'rev-1',
         },
         body: JSON.stringify(payload),
       })
@@ -508,7 +516,8 @@ describe('landing CMS API routes (/api/admin/landing)', () => {
         method: 'PUT',
         headers: {
           Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json'
+          'Content-Type': 'application/json',
+          'X-Expected-Revision-Id': 'rev-1',
         },
         body: JSON.stringify(payload)
       })
@@ -524,7 +533,8 @@ describe('landing CMS API routes (/api/admin/landing)', () => {
         method: 'PUT',
         headers: {
           Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json'
+          'Content-Type': 'application/json',
+          'X-Expected-Revision-Id': json1.currentRevisionId,
         },
         body: JSON.stringify(payload)
       })
@@ -664,6 +674,7 @@ describe('landing CMS API routes (/api/admin/landing)', () => {
         headers: {
           Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
+          'X-Expected-Revision-Id': 'rev-1',
         },
         body: JSON.stringify(validLandingContent),
       })
@@ -693,6 +704,7 @@ describe('landing CMS API routes (/api/admin/landing)', () => {
         headers: {
           Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
+          'X-Expected-Revision-Id': 'rev-1',
         },
         body: JSON.stringify(validLandingContent),
       })
@@ -936,7 +948,13 @@ describe('a custom account with testimonials only', () => {
     const { accessToken } = tokenService.issueAccessToken(custom)
     for (const [method, path] of [['PUT', 'draft'], ['POST', 'publish']] as const) {
       const response = await app.handle(new Request(`http://localhost/api/admin/landing/${path}`, {
-        method, headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify(changed),
+        method,
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+          'X-Expected-Revision-Id': 'rev-1',
+        },
+        body: JSON.stringify(changed),
       }))
       expect(response.status).toBe(200)
     }
@@ -944,6 +962,596 @@ describe('a custom account with testimonials only', () => {
     for (const saved of written) {
       expect(saved.sections[0].headline).toEqual(localized('hero'))
       expect(saved.sections[5].headline).toEqual(localized('New stories'))
+    }
+  })
+
+  it('preserves base.sectionOrder on testimonials:U-only writes, enforces withinGrant on /preview, and blocks empty-body /publish with non-testimonial diffs', async () => {
+    const custom: UserDto = { ...adminUser, id: 'user-custom-002', role: 'custom', permissions: { testimonials: 'RU' } }
+    const baseContent = {
+      ...content,
+      sectionOrder: [
+        'hero',
+        'supportExplorer',
+        'carePromise',
+        'featuredPsychologists',
+        'careJourney',
+        'clientStories',
+        'consultationReassurance',
+        'frequentlyAskedQuestions',
+        'closingInvitation',
+        'ourLocations',
+      ],
+    }
+    const draftedPayloads: any[] = []
+    let publishDraftCalled = false
+
+    const app = new Elysia().use(createLandingCmsRoutes({
+      tokenService,
+      userRepository: { findById: async () => custom },
+      db: {} as any,
+      landingContentRepository: {
+        getDraftOrPublished: async () => baseContent as any,
+        getDraftOrPublishedState: async () => ({
+          content: {
+            ...baseContent,
+            sections: baseContent.sections.map((s: any) => (
+              s.key === 'hero' ? { ...s, headline: localized('Modified Hero In Draft') } : s
+            )),
+          } as any,
+          revision: {
+            id: 'rev-draft-1',
+            revisionNumber: 2,
+            status: 'draft',
+            createdAt: '2026-10-01T00:00:00.000Z',
+            publishedAt: null,
+          },
+          activeDraftRevisionId: 'rev-draft-1',
+          publishedRevisionId: 'rev-pub-1',
+          currentRevisionId: 'rev-draft-1',
+          hasActiveDraft: true,
+        }),
+        getPublished: async () => ({
+          revision: {
+            id: 'rev-pub-1',
+            aggregateId: 'agg-1',
+            revisionNumber: 1,
+            basedOnRevisionId: null,
+            status: 'published',
+            createdAt: '2026-09-01T00:00:00.000Z',
+            publishedAt: '2026-09-01T01:00:00.000Z',
+          },
+          content: baseContent as any,
+        }),
+      },
+      previewCapabilities: {
+        issue: async () => ({ token: 'preview-cap-1', expiresAt: '2026-10-01T01:00:00.000Z' }),
+      },
+      contentTransitions: {
+        createLandingDraft: async (_cap: unknown, saved: unknown) => {
+          draftedPayloads.push(saved)
+          return { id: 'rev-draft-2', publishedRevisionId: 'rev-pub-1' }
+        },
+        publishLandingDraft: async () => {
+          publishDraftCalled = true
+        },
+      } as any,
+    }))
+
+    const { accessToken } = tokenService.issueAccessToken(custom)
+    const tampered = structuredClone(baseContent) as any
+    tampered.sectionOrder = [...baseContent.sectionOrder].reverse()
+    tampered.sections[0].headline = localized('Hijacked Hero')
+    tampered.sections[5].headline = localized('Allowed Stories')
+
+    // Preview with body must enforce withinGrant (sectionOrder and hero preserved from base)
+    const previewRes = await app.handle(new Request('http://localhost/api/admin/landing/preview', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+        'X-Expected-Revision-Id': 'rev-draft-1',
+      },
+      body: JSON.stringify(tampered),
+    }))
+    expect(previewRes.status).toBe(200)
+    expect(draftedPayloads).toHaveLength(1)
+    expect(draftedPayloads[0].sectionOrder).toEqual(baseContent.sectionOrder)
+    expect(draftedPayloads[0].sections[0].headline).toEqual(localized('Modified Hero In Draft'))
+    expect(draftedPayloads[0].sections[5].headline).toEqual(localized('Allowed Stories'))
+
+    // Empty-body publish must reject with 403 when active draft has non-testimonial diffs vs published
+    const emptyPublishRes = await app.handle(new Request('http://localhost/api/admin/landing/publish', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'X-Expected-Revision-Id': 'rev-draft-1',
+      },
+    }))
+    expect(emptyPublishRes.status).toBe(403)
+    expect(publishDraftCalled).toBe(false)
+  })
+
+  it('enforces mandatory expectedRevisionId (400 MISSING_EXPECTED_REVISION) and maps StaleLandingRevisionError to 409 STALE_REVISION', async () => {
+    const { StaleLandingRevisionError } = await import('../services/content-transitions')
+    const app = new Elysia().use(createLandingCmsRoutes({
+      tokenService,
+      userRepository,
+      db: {} as any,
+      landingContentRepository: {
+        getDraftOrPublishedState: async () => ({
+          content: content as any,
+          revision: {
+            id: 'rev-draft-2',
+            revisionNumber: 2,
+            status: 'draft',
+            createdAt: '2026-10-01T00:00:00.000Z',
+            publishedAt: null,
+          },
+          activeDraftRevisionId: 'rev-draft-2',
+          publishedRevisionId: 'rev-pub-1',
+          currentRevisionId: 'rev-draft-2',
+          hasActiveDraft: true,
+        }),
+      },
+      contentTransitions: {
+        createLandingDraft: async () => {
+          throw new StaleLandingRevisionError({
+            currentRevisionId: 'rev-draft-2',
+            activeDraftRevisionId: 'rev-draft-2',
+            publishedRevisionId: 'rev-pub-1',
+            latestRevisionNumber: 2,
+          })
+        },
+      },
+    }))
+
+    const { accessToken } = tokenService.issueAccessToken(adminUser)
+    const getRes = await app.handle(new Request('http://localhost/api/admin/landing', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }))
+    expect(getRes.status).toBe(200)
+    const getJson = await getRes.json()
+    expect(getJson).toMatchObject({
+      status: 'success',
+      activeDraftRevisionId: 'rev-draft-2',
+      publishedRevisionId: 'rev-pub-1',
+      currentRevisionId: 'rev-draft-2',
+      hasActiveDraft: true,
+    })
+
+    const missingRes = await app.handle(new Request('http://localhost/api/admin/landing/draft', {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(content),
+    }))
+    expect(missingRes.status).toBe(400)
+    expect((await missingRes.json()).code).toBe('MISSING_EXPECTED_REVISION')
+
+    const staleRes = await app.handle(new Request('http://localhost/api/admin/landing/draft', {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+        'X-Expected-Revision-Id': 'rev-pub-1',
+      },
+      body: JSON.stringify(content),
+    }))
+    expect(staleRes.status).toBe(409)
+    expect(await staleRes.json()).toMatchObject({
+      status: 'conflict',
+      code: 'STALE_REVISION',
+      currentRevisionId: 'rev-draft-2',
+      activeDraftRevisionId: 'rev-draft-2',
+      publishedRevisionId: 'rev-pub-1',
+      latestRevisionNumber: 2,
+    })
+  })
+
+  it('enforces expectedRevisionId across POST /publish (body & empty-body) and mutating POST /preview, supports both header & body envelope, and leaves published untouched on failed publish', async () => {
+    const { StaleLandingRevisionError } = await import('../services/content-transitions')
+    const validContent = structuredClone(content) as any
+    const publishedSnapshot = structuredClone(content) as any
+    publishedSnapshot.sections[0].headline = localized('Still Live Hero')
+    let publishedRevisionId = 'rev-pub-1'
+
+    // 1. Missing expectedRevisionId on publish (body & empty-body) & mutating preview -> 400 MISSING_EXPECTED_REVISION
+    const appEnforce = new Elysia().use(createLandingCmsRoutes({
+      tokenService,
+      userRepository,
+      db: {
+        select: () => ({
+          from: () => ({
+            where: () => ({
+              limit: async () => [{ activeDraftRevisionId: 'rev-draft-2', publishedRevisionId }],
+            }),
+          }),
+        }),
+      } as any,
+      previewCapabilities: {
+        issue: async () => ({ token: 'cap-empty-body', expiresAt: '2026-10-01T01:00:00.000Z' }),
+      },
+      contentTransitions: {
+        createLandingDraft: async (_cap: any, saved: any, _basedOn: any, opts: any) => ({
+          id: 'rev-draft-3',
+          revisionNumber: 3,
+          publishedRevisionId,
+          content: saved,
+          expectedReceived: opts?.expectedRevisionId,
+        }),
+        saveAndPublishLandingContent: async (_cap: any, saved: any, _basedOn: any, opts: any) => ({
+          id: 'rev-pub-3',
+          publishedRevisionId: 'rev-pub-3',
+          content: saved,
+          expectedReceived: opts?.expectedRevisionId,
+        }),
+        publishLandingDraft: async () => ({
+          id: 'rev-pub-2',
+          publishedRevisionId: 'rev-pub-2',
+          content: publishedSnapshot,
+        }),
+      },
+    }))
+
+    const { accessToken } = tokenService.issueAccessToken(adminUser)
+
+    const missingPublishBodyRes = await appEnforce.handle(new Request('http://localhost/api/admin/landing/publish', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(validContent),
+    }))
+    expect(missingPublishBodyRes.status).toBe(400)
+    expect((await missingPublishBodyRes.json()).code).toBe('MISSING_EXPECTED_REVISION')
+
+    const missingPublishEmptyRes = await appEnforce.handle(new Request('http://localhost/api/admin/landing/publish', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }))
+    expect(missingPublishEmptyRes.status).toBe(400)
+    expect((await missingPublishEmptyRes.json()).code).toBe('MISSING_EXPECTED_REVISION')
+
+    const missingPreviewBodyRes = await appEnforce.handle(new Request('http://localhost/api/admin/landing/preview', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(validContent),
+    }))
+    expect(missingPreviewBodyRes.status).toBe(400)
+    expect((await missingPreviewBodyRes.json()).code).toBe('MISSING_EXPECTED_REVISION')
+
+    // Non-mutating empty-body preview skips expectedRevisionId and previews active draft
+    const emptyPreviewRes = await appEnforce.handle(new Request('http://localhost/api/admin/landing/preview', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }))
+    expect(emptyPreviewRes.status).toBe(200)
+    expect(await emptyPreviewRes.json()).toMatchObject({
+      status: 'success',
+      capability: 'cap-empty-body',
+      revisionId: 'rev-draft-2',
+      currentRevisionId: 'rev-draft-2',
+      publishedRevisionId: 'rev-pub-1',
+    })
+
+    // Envelope { expectedRevisionId, content } works on PUT /draft and POST /publish, and { expectedRevisionId } works on empty-body POST /publish
+    const envelopeDraftRes = await appEnforce.handle(new Request('http://localhost/api/admin/landing/draft', {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expectedRevisionId: 'rev-draft-2', content: validContent }),
+    }))
+    expect(envelopeDraftRes.status).toBe(200)
+    expect((await envelopeDraftRes.json()).revision.expectedReceived).toBe('rev-draft-2')
+
+    const envelopePublishBodyRes = await appEnforce.handle(new Request('http://localhost/api/admin/landing/publish', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expectedRevisionId: 'rev-draft-3', content: validContent }),
+    }))
+    expect(envelopePublishBodyRes.status).toBe(200)
+    expect((await envelopePublishBodyRes.json()).revisionId).toBe('rev-pub-3')
+
+    const envelopePublishEmptyRes = await appEnforce.handle(new Request('http://localhost/api/admin/landing/publish', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expectedRevisionId: 'rev-draft-2' }),
+    }))
+    expect(envelopePublishEmptyRes.status).toBe(200)
+    expect((await envelopePublishEmptyRes.json()).revisionId).toBe('rev-pub-2')
+
+    // 2. StaleLandingRevisionError on POST /publish (body & empty-body) and mutating POST /preview -> 409 STALE_REVISION
+    const appStale = new Elysia().use(createLandingCmsRoutes({
+      tokenService,
+      userRepository,
+      db: {} as any,
+      previewCapabilities: {
+        issue: async () => ({ token: 'unused', expiresAt: '2026-10-01T01:00:00.000Z' }),
+      },
+      contentTransitions: {
+        createLandingDraft: async () => {
+          throw new StaleLandingRevisionError({
+            currentRevisionId: 'rev-draft-9',
+            activeDraftRevisionId: 'rev-draft-9',
+            publishedRevisionId: 'rev-pub-1',
+            latestRevisionNumber: 9,
+          })
+        },
+        saveAndPublishLandingContent: async () => {
+          throw new StaleLandingRevisionError({
+            currentRevisionId: 'rev-draft-9',
+            activeDraftRevisionId: 'rev-draft-9',
+            publishedRevisionId: 'rev-pub-1',
+            latestRevisionNumber: 9,
+          })
+        },
+        publishLandingDraft: async () => {
+          throw new StaleLandingRevisionError({
+            currentRevisionId: 'rev-draft-9',
+            activeDraftRevisionId: 'rev-draft-9',
+            publishedRevisionId: 'rev-pub-1',
+            latestRevisionNumber: 9,
+          })
+        },
+      },
+    }))
+
+    for (const [path, body] of [
+      ['publish', JSON.stringify({ expectedRevisionId: 'rev-pub-1', content: validContent })],
+      ['publish', JSON.stringify({ expectedRevisionId: 'rev-pub-1' })],
+      ['preview', JSON.stringify({ expectedRevisionId: 'rev-pub-1', content: validContent })],
+    ] as const) {
+      const res = await appStale.handle(new Request(`http://localhost/api/admin/landing/${path}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+        body,
+      }))
+      expect(res.status).toBe(409)
+      expect(await res.json()).toMatchObject({
+        status: 'conflict',
+        code: 'STALE_REVISION',
+        currentRevisionId: 'rev-draft-9',
+        activeDraftRevisionId: 'rev-draft-9',
+        publishedRevisionId: 'rev-pub-1',
+        latestRevisionNumber: 9,
+      })
+    }
+
+    // 3. Failed publish (validation error 400 or transition failure 409) leaves published snapshot untouched
+    let liveState = { id: 'rev-pub-1', content: structuredClone(publishedSnapshot) }
+    const appFailedPublish = new Elysia().use(createLandingCmsRoutes({
+      tokenService,
+      userRepository,
+      db: {} as any,
+      landingContentRepository: {
+        getPublished: async () => ({
+          revision: {
+            id: liveState.id,
+            aggregateId: 'agg-1',
+            revisionNumber: 1,
+            basedOnRevisionId: null,
+            status: 'published',
+            createdAt: '2026-09-01T00:00:00.000Z',
+            publishedAt: '2026-09-01T01:00:00.000Z',
+          },
+          content: liveState.content,
+        }),
+      },
+      contentTransitions: {
+        saveAndPublishLandingContent: async () => {
+          throw new Error('Database transaction aborted during publish')
+        },
+      },
+    }))
+
+    const invalidPublish = structuredClone(validContent)
+    invalidPublish.sections[0].headline.id = ''
+    const invalidPubRes = await appFailedPublish.handle(new Request('http://localhost/api/admin/landing/publish', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+        'X-Expected-Revision-Id': 'rev-pub-1',
+      },
+      body: JSON.stringify(invalidPublish),
+    }))
+    expect(invalidPubRes.status).toBe(400)
+    expect(liveState.id).toBe('rev-pub-1')
+    expect(liveState.content.sections[0].headline.id).toBe('Still Live Hero ID')
+
+    const erroredPubRes = await appFailedPublish.handle(new Request('http://localhost/api/admin/landing/publish', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+        'X-Expected-Revision-Id': 'rev-pub-1',
+      },
+      body: JSON.stringify(validContent),
+    }))
+    expect(erroredPubRes.status).toBe(400)
+    expect(liveState.id).toBe('rev-pub-1')
+    expect(liveState.content.sections[0].headline.id).toBe('Still Live Hero ID')
+  })
+
+  it('enforces complete RBAC matrix for testimonials:U-only, landing:R-only, psychologist, and unauthenticated actors', async () => {
+    const testimonialsOnly: UserDto = { ...adminUser, id: 'user-custom-testi-u', role: 'custom', permissions: { testimonials: 'RU' } }
+    const landingReadOnly: UserDto = { ...adminUser, id: 'user-custom-landing-r', role: 'custom', permissions: { landing: 'R' } }
+    const customUsers = new Map<string, UserDto>([
+      [adminUser.id, adminUser],
+      [psychologistUser.id, psychologistUser],
+      [testimonialsOnly.id, testimonialsOnly],
+      [landingReadOnly.id, landingReadOnly],
+    ])
+
+    const baseContent = {
+      ...content,
+      sectionOrder: [
+        'hero', 'supportExplorer', 'carePromise', 'featuredPsychologists', 'careJourney',
+        'clientStories', 'ourLocations', 'consultationReassurance', 'frequentlyAskedQuestions', 'closingInvitation',
+      ],
+    }
+    const storyOnlyDraft = structuredClone(baseContent) as any
+    storyOnlyDraft.sections[5].headline = localized('Updated Story Draft Only')
+
+    const capturedWrites: any[] = []
+    let emptyPublishSucceeded = false
+
+    const rbacApp = new Elysia().use(createLandingCmsRoutes({
+      tokenService,
+      userRepository: { findById: async (id: string) => customUsers.get(id) ?? null },
+      db: {} as any,
+      landingContentRepository: {
+        getDraftOrPublished: async () => baseContent as any,
+        getDraftOrPublishedState: async () => ({
+          content: storyOnlyDraft,
+          revision: {
+            id: 'rev-draft-stories',
+            revisionNumber: 2,
+            status: 'draft',
+            createdAt: '2026-10-01T00:00:00.000Z',
+            publishedAt: null,
+          },
+          activeDraftRevisionId: 'rev-draft-stories',
+          publishedRevisionId: 'rev-pub-1',
+          currentRevisionId: 'rev-draft-stories',
+          hasActiveDraft: true,
+        }),
+        getPublished: async () => ({
+          revision: {
+            id: 'rev-pub-1',
+            aggregateId: 'agg-1',
+            revisionNumber: 1,
+            basedOnRevisionId: null,
+            status: 'published',
+            createdAt: '2026-09-01T00:00:00.000Z',
+            publishedAt: '2026-09-01T01:00:00.000Z',
+          },
+          content: baseContent as any,
+        }),
+      },
+      previewCapabilities: {
+        issue: async () => ({ token: 'preview-cap', expiresAt: '2026-10-01T01:00:00.000Z' }),
+      },
+      contentTransitions: {
+        createLandingDraft: async (_cap: any, saved: any) => {
+          capturedWrites.push(saved)
+          return { id: 'rev-draft-new', publishedRevisionId: 'rev-pub-1' }
+        },
+        saveAndPublishLandingContent: async (_cap: any, saved: any) => {
+          capturedWrites.push(saved)
+          return { id: 'rev-pub-new', publishedRevisionId: 'rev-pub-new' }
+        },
+        publishLandingDraft: async () => {
+          emptyPublishSucceeded = true
+          return { id: 'rev-pub-stories', publishedRevisionId: 'rev-pub-stories' }
+        },
+      } as any,
+    }))
+
+    const testiToken = tokenService.issueAccessToken(testimonialsOnly).accessToken
+    const landingReadToken = tokenService.issueAccessToken(landingReadOnly).accessToken
+    const psychToken = tokenService.issueAccessToken(psychologistUser).accessToken
+
+    // testimonials:U preserves non-clientStories (including ourLocations) & base.sectionOrder on PUT /draft & POST /publish
+    const tampered = structuredClone(baseContent) as any
+    tampered.sectionOrder = [...baseContent.sectionOrder].reverse()
+    tampered.sections[0].headline = localized('Hijacked Hero')
+    tampered.sections[9].headline = localized('Hijacked Locations')
+    tampered.sections[5].headline = localized('Legit Testimonials Edit')
+
+    for (const [method, path] of [['PUT', 'draft'], ['POST', 'publish']] as const) {
+      const res = await rbacApp.handle(new Request(`http://localhost/api/admin/landing/${path}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${testiToken}`,
+          'Content-Type': 'application/json',
+          'X-Expected-Revision-Id': 'rev-draft-stories',
+        },
+        body: JSON.stringify(tampered),
+      }))
+      expect(res.status).toBe(200)
+    }
+    expect(capturedWrites).toHaveLength(2)
+    for (const saved of capturedWrites) {
+      expect(saved.sectionOrder).toEqual(baseContent.sectionOrder)
+      expect(saved.sections[0].headline).toEqual(localized('hero'))
+      expect(saved.sections[9].headline).toEqual(baseContent.sections[9].headline)
+      expect(saved.sections[5].headline).toEqual(localized('Legit Testimonials Edit'))
+    }
+
+    // Empty-body POST /publish succeeds for testimonials:U when diff is strictly inside clientStories
+    const allowedEmptyPublish = await rbacApp.handle(new Request('http://localhost/api/admin/landing/publish', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${testiToken}`,
+        'X-Expected-Revision-Id': 'rev-draft-stories',
+      },
+    }))
+    expect(allowedEmptyPublish.status).toBe(200)
+    expect(emptyPublishSucceeded).toBe(true)
+
+    // testimonials:U gets 403 on POST /upload-highlight-media
+    const form = new FormData()
+    form.append('file', new File([makeMp4()], 'clip.mp4', { type: 'video/mp4' }))
+    const uploadHighlightDenied = await rbacApp.handle(new Request('http://localhost/api/admin/landing/upload-highlight-media', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${testiToken}` },
+      body: form,
+    }))
+    expect(uploadHighlightDenied.status).toBe(403)
+
+    // landing:R ONLY: GET succeeds (200), all mutations return 403
+    expect((await rbacApp.handle(new Request('http://localhost/api/admin/landing', {
+      headers: { Authorization: `Bearer ${landingReadToken}` },
+    }))).status).toBe(200)
+
+    for (const [method, path, body] of [
+      ['PUT', 'draft', JSON.stringify({ expectedRevisionId: 'rev-1', content: baseContent })],
+      ['POST', 'publish', JSON.stringify({ expectedRevisionId: 'rev-1', content: baseContent })],
+      ['POST', 'preview', JSON.stringify({ expectedRevisionId: 'rev-1', content: baseContent })],
+    ] as const) {
+      const res = await rbacApp.handle(new Request(`http://localhost/api/admin/landing/${path}`, {
+        method,
+        headers: { Authorization: `Bearer ${landingReadToken}`, 'Content-Type': 'application/json' },
+        body,
+      }))
+      expect(res.status).toBe(403)
+    }
+
+    const uploadImgForm = new FormData()
+    uploadImgForm.append('file', new File([makeWebp(400, 400)], 'img.webp', { type: 'image/webp' }))
+    expect((await rbacApp.handle(new Request('http://localhost/api/admin/landing/upload-image', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${landingReadToken}` },
+      body: uploadImgForm,
+    }))).status).toBe(403)
+
+    expect((await rbacApp.handle(new Request('http://localhost/api/admin/landing/upload-highlight-media', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${landingReadToken}` },
+      body: form,
+    }))).status).toBe(403)
+
+    // Psychologist (403) & unauthenticated (401) across all landing CMS routes
+    for (const [method, path] of [
+      ['GET', '/api/admin/landing'],
+      ['PUT', '/api/admin/landing/draft'],
+      ['POST', '/api/admin/landing/publish'],
+      ['POST', '/api/admin/landing/preview'],
+      ['POST', '/api/admin/landing/upload-image'],
+      ['POST', '/api/admin/landing/upload-highlight-media'],
+    ] as const) {
+      const isUpload = path.includes('upload-')
+      const makeUploadBody = () => {
+        const fd = new FormData()
+        fd.append('file', new File([makeWebp(100, 100)], 'test.webp', { type: 'image/webp' }))
+        return fd
+      }
+      expect((await rbacApp.handle(new Request(`http://localhost${path}`, {
+        method,
+        ...(isUpload ? { body: makeUploadBody() } : {}),
+      }))).status).toBe(401)
+      expect((await rbacApp.handle(new Request(`http://localhost${path}`, {
+        method,
+        headers: { Authorization: `Bearer ${psychToken}` },
+        ...(isUpload ? { body: makeUploadBody() } : {}),
+      }))).status).toBe(403)
     }
   })
 })

@@ -1,5 +1,6 @@
 import { Type, type Static } from '@sinclair/typebox'
 import { Value } from '@sinclair/typebox/value'
+import { BOOKING_URL } from './booking-link'
 
 export const CONTENT_LOCALES = ['id', 'en'] as const
 
@@ -101,21 +102,7 @@ export const HIGHLIGHT_VIDEO_MAX_DURATION_SECONDS = 30
 export const HIGHLIGHT_ALLOWED_IMAGE_MIMES = ['image/webp', 'image/png', 'image/jpeg'] as const
 export const HIGHLIGHT_ALLOWED_VIDEO_MIMES = ['video/mp4', 'video/webm'] as const
 
-export const isVideoMediaReference = (reference?: string | null): boolean => {
-  if (!reference || typeof reference !== 'string') return false
-  return /\.(mp4|webm)(?:[?#].*)?$/i.test(reference.trim())
-}
-
-export const inferMediaMimeType = (
-  reference?: string | null,
-): 'video/mp4' | 'video/webm' | 'image/png' | 'image/jpeg' | 'image/webp' => {
-  const clean = (reference ?? '').trim().split(/[?#]/)[0]?.toLowerCase() ?? ''
-  if (clean.endsWith('.mp4')) return 'video/mp4'
-  if (clean.endsWith('.webm')) return 'video/webm'
-  if (clean.endsWith('.png')) return 'image/png'
-  if (clean.endsWith('.jpg') || clean.endsWith('.jpeg')) return 'image/jpeg'
-  return 'image/webp'
-}
+export { isVideoMediaReference, inferMediaMimeType } from './media'
 export const PSYCHOLOGIST_SUPPORT_AREAS = ['adultClinical', 'childAdolescent', 'educational', 'psychologyScientist'] as const
 export const PSYCHOLOGIST_TIERS = ['principal', 'senior', 'senior_mid', 'mid', 'consultant'] as const
 export type PsychologistTier = typeof PSYCHOLOGIST_TIERS[number]
@@ -858,7 +845,7 @@ export const DEFAULT_OUR_LOCATIONS_SECTION: OurLocationsSection = {
         id: 'Jadwalkan Sesi Offline',
         en: 'Plan In-Person Session',
       },
-      ctaUrl: 'https://booking.attentiveid.com/',
+      ctaUrl: BOOKING_URL,
       media: {
         reference: '/images/locations/jakarta.webp',
         width: 800,
@@ -904,7 +891,7 @@ export const DEFAULT_OUR_LOCATIONS_SECTION: OurLocationsSection = {
         id: 'Jadwalkan Sesi Offline',
         en: 'Plan In-Person Session',
       },
-      ctaUrl: 'https://booking.attentiveid.com/',
+      ctaUrl: BOOKING_URL,
       media: {
         reference: '/images/locations/bsd.webp',
         width: 800,
@@ -950,7 +937,7 @@ export const DEFAULT_OUR_LOCATIONS_SECTION: OurLocationsSection = {
         id: 'Jadwalkan Sesi Offline',
         en: 'Plan In-Person Session',
       },
-      ctaUrl: 'https://booking.attentiveid.com/',
+      ctaUrl: BOOKING_URL,
       media: {
         reference: '/images/locations/malang.webp',
         width: 800,

@@ -416,4 +416,46 @@ describe('content transitions', () => {
 
         await expect(transitions.restoreAndPublishLandingRevision(admin, 'missing-revision')).rejects.toThrow('Landing revision not found.');
     });
+
+    test('enforces expectedRevisionId with StaleLandingRevisionError across landing mutations while keeping publishHeroSection working', async () => {
+        const { StaleLandingRevisionError } = await import('./content-transitions');
+        const memory = createMemoryDatabase();
+        const transitions = createContentTransitions(memory.database);
+        const admin = createAdminCapability('admin-1');
+
+        const draft = await transitions.createLandingDraft(admin, landingContent, 'landing-revision-1', {
+            expectedRevisionId: 'landing-revision-1'
+        });
+        expect(draft.currentRevisionId).toBe(draft.id);
+        expect(draft.hasActiveDraft).toBe(true);
+
+        await expect(
+            transitions.createLandingDraft(admin, landingContent, 'landing-revision-1', {
+                expectedRevisionId: 'landing-revision-1'
+            })
+        ).rejects.toBeInstanceOf(StaleLandingRevisionError);
+
+        await expect(
+            transitions.saveAndPublishLandingContent(admin, landingContent, 'landing-revision-1', {
+                expectedRevisionId: 'landing-revision-1'
+            })
+        ).rejects.toBeInstanceOf(StaleLandingRevisionError);
+
+        await expect(
+            transitions.restoreLandingRevisionToDraft(admin, 'landing-revision-1', undefined, {
+                expectedRevisionId: 'landing-revision-1'
+            })
+        ).rejects.toBeInstanceOf(StaleLandingRevisionError);
+
+        const published = await transitions.publishLandingDraft(admin, undefined, {
+            expectedRevisionId: draft.id
+        });
+        expect(published.currentRevisionId).toBe(draft.id);
+        expect(published.publishedRevisionId).toBe(draft.id);
+        expect(published.hasActiveDraft).toBe(false);
+
+        const hero = { ...landingContent.sections[0], headline: localized('Scheduled Hero') } as any;
+        const scheduledResult = await transitions.publishHeroSection(admin, hero);
+        expect(scheduledResult.publishedRevisionId).toBeTruthy();
+    });
 });

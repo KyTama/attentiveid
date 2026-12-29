@@ -114,7 +114,7 @@ describe('TestimonialsCmsPage (Standardized CMS Editor Kit)', () => {
         }
         return Promise.resolve({
           ok: true,
-          json: async () => ({ status: 'success', content }),
+          json: async () => ({ status: 'success', content, currentRevisionId: 'rev-initial-1', hasActiveDraft: false }),
         })
       }),
     )
@@ -172,14 +172,15 @@ describe('TestimonialsCmsPage (Standardized CMS Editor Kit)', () => {
         }
         if (url.endsWith('/api/admin/landing/draft') && init?.method === 'PUT') {
           savedDraftBody = JSON.parse(String(init.body)) as LandingContentMutation
+          expect((init.headers as Record<string, string>)['X-Expected-Revision-Id']).toBe('rev-initial-1')
           return Promise.resolve({
             ok: true,
-            json: async () => ({ status: 'success', revision: { content: savedDraftBody } }),
+            json: async () => ({ status: 'success', currentRevisionId: 'rev-draft-2', hasActiveDraft: true, revision: { id: 'rev-draft-2', content: savedDraftBody } }),
           })
         }
         return Promise.resolve({
           ok: true,
-          json: async () => ({ status: 'success', content }),
+          json: async () => ({ status: 'success', content, currentRevisionId: 'rev-initial-1', hasActiveDraft: false }),
         })
       }),
     )
@@ -208,7 +209,10 @@ describe('TestimonialsCmsPage (Standardized CMS Editor Kit)', () => {
     expect(screen.getByRole('switch', { name: 'Show testimonial Klien Keempat ID' })).toHaveAttribute('aria-checked', 'false')
     expect(within(previewFrame).queryByText(/Kutipan keempat yang sudah disunting/i)).not.toBeInTheDocument()
 
-    // 3) Apply a DEMOGRAPHIC_PRESET on item #1 (story-0)
+    // 3) Default editor locale is ID; switch to Dual to inspect both ID & EN inputs, then apply a DEMOGRAPHIC_PRESET on item #1 (story-0)
+    const editorLocaleTablist = screen.getByRole('tablist', { name: /Mode bahasa editor|Editor language mode/i })
+    expect(within(editorLocaleTablist).getByRole('tab', { name: 'ID' })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.click(within(editorLocaleTablist).getByRole('tab', { name: 'Dual' }))
     const item0Container = document.querySelector<HTMLElement>('[data-cms-field="clientStories.items.0"]')!
     fireEvent.click(within(item0Container).getByRole('button', { name: 'Client - Online Counseling, 28 y.o.' }))
     const item0TitleEn = document.querySelector<HTMLInputElement>('[data-cms-field="clientStories.items.0.title.en"]')!
@@ -288,21 +292,23 @@ describe('TestimonialsCmsPage (Standardized CMS Editor Kit)', () => {
         }
         if (url.endsWith('/api/admin/landing/draft') && init?.method === 'PUT') {
           savedDraftBody = JSON.parse(String(init.body)) as LandingContentMutation
+          expect((init.headers as Record<string, string>)['X-Expected-Revision-Id']).toBe('rev-initial-1')
           return Promise.resolve({
             ok: true,
-            json: async () => ({ status: 'success', revision: { content: savedDraftBody } }),
+            json: async () => ({ status: 'success', currentRevisionId: 'rev-draft-2', hasActiveDraft: true, revision: { id: 'rev-draft-2', content: savedDraftBody } }),
           })
         }
         if (url.endsWith('/api/admin/landing/publish') && init?.method === 'POST') {
           publishedBody = JSON.parse(String(init.body)) as LandingContentMutation
+          expect((init.headers as Record<string, string>)['X-Expected-Revision-Id']).toBe('rev-draft-2')
           return Promise.resolve({
             ok: true,
-            json: async () => ({ status: 'success', content: publishedBody }),
+            json: async () => ({ status: 'success', revisionId: 'rev-pub-3', currentRevisionId: 'rev-pub-3', publishedRevisionId: 'rev-pub-3', hasActiveDraft: false, content: publishedBody }),
           })
         }
         return Promise.resolve({
           ok: true,
-          json: async () => ({ status: 'success', content }),
+          json: async () => ({ status: 'success', content, currentRevisionId: 'rev-initial-1', hasActiveDraft: false }),
         })
       }),
     )
@@ -347,5 +353,123 @@ describe('TestimonialsCmsPage (Standardized CMS Editor Kit)', () => {
     expect(Array.isArray(publishedBody!.sections)).toBe(true)
     expect(publishedBody!.sections).toHaveLength(10)
     expect((publishedBody as unknown as Record<string, unknown>).content).toBeUndefined()
+  }, TEST_TIMEOUT_MS)
+
+  it('opens CmsConflictDialog on 409 STALE_REVISION, copies JSON backup without discarding local edit, and reloads latest revision & expectedRevisionId', async () => {
+    const initialContent = buildTestLandingContent()
+    const latestContent = buildTestLandingContent()
+    latestContent.sections[5]!.headline = { id: 'Cerita Terbaru Admin Lain', en: 'Latest Stories By Other Admin' }
+
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    })
+
+    let getCount = 0
+    let putCount = 0
+    let savedAfterReloadHeaders: Record<string, string> | null = null
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+        if (url.endsWith('/api/auth/refresh')) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({ status: 'success', accessToken: 'valid.jwt.token', user: adminUser }),
+          })
+        }
+        if (url.includes('/api/admin/reviews')) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({ configured: true, sheetUrl: '', reviews: [] }),
+          })
+        }
+        if (url.endsWith('/api/admin/landing/draft') && init?.method === 'PUT') {
+          putCount += 1
+          if (putCount === 1) {
+            expect((init.headers as Record<string, string>)['X-Expected-Revision-Id']).toBe('rev-10')
+            return Promise.resolve({
+              ok: false,
+              status: 409,
+              json: async () => ({
+                status: 'conflict',
+                code: 'STALE_REVISION',
+                message: 'Editor Anda sudah tertinggal.',
+                currentRevisionId: 'rev-11',
+                latestRevisionNumber: 11,
+              }),
+            })
+          }
+          savedAfterReloadHeaders = init.headers as Record<string, string>
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              status: 'success',
+              currentRevisionId: 'rev-12',
+              hasActiveDraft: true,
+              revision: { id: 'rev-12', content: JSON.parse(String(init.body)) },
+            }),
+          })
+        }
+        if (url.endsWith('/api/admin/landing')) {
+          getCount += 1
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              status: 'success',
+              content: getCount === 1 ? initialContent : latestContent,
+              currentRevisionId: getCount === 1 ? 'rev-10' : 'rev-11',
+              publishedRevisionId: 'rev-10',
+              activeDraftRevisionId: getCount > 1 ? 'rev-11' : null,
+              hasActiveDraft: getCount > 1,
+            }),
+          })
+        }
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ status: 'success' }),
+        })
+      }),
+    )
+
+    renderTestimonialsPage()
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Client Testimonials' })).toBeInTheDocument()
+      expect((screen.getByRole('button', { name: 'Save draft' }) as HTMLButtonElement).disabled).toBe(false)
+    }, WAIT_OPTS)
+
+    // Edit testimonial headline locally
+    const headlineIdInput = document.querySelector<HTMLInputElement>('[data-cms-field="clientStories.headline.id"]')!
+    fireEvent.change(headlineIdInput, { target: { value: 'Draft Testimoni Lokal' } })
+    expect(headlineIdInput.value).toBe('Draft Testimoni Lokal')
+
+    // Save draft triggers 409 STALE_REVISION -> opens CmsConflictDialog
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+    const conflictDialog = await screen.findByRole('dialog', undefined, WAIT_OPTS)
+    expect(within(conflictDialog).getByText(/Revision Conflict Detected|Konflik Revisi Terdeteksi/)).toBeInTheDocument()
+
+    // Copy JSON backup -> local unsaved edit stays intact in editor & clipboard receives Draft Testimoni Lokal
+    fireEvent.click(within(conflictDialog).getByRole('button', { name: 'Salin Perubahan Saya (JSON)' }))
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledTimes(1)
+    }, WAIT_OPTS)
+    expect(writeText.mock.calls[0]![0]).toContain('Draft Testimoni Lokal')
+    expect(document.querySelector<HTMLInputElement>('[data-cms-field="clientStories.headline.id"]')?.value).toBe('Draft Testimoni Lokal')
+
+    // Click Muat Versi Terbaru -> reloads rev-11 and updates expectedRevisionId
+    fireEvent.click(within(conflictDialog).getByRole('button', { name: /Muat Versi Terbaru/i }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(document.querySelector<HTMLInputElement>('[data-cms-field="clientStories.headline.id"]')?.value).toBe('Cerita Terbaru Admin Lain')
+    }, WAIT_OPTS)
+
+    // Subsequent Save draft sends updated X-Expected-Revision-Id: rev-11
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+    await waitFor(() => {
+      expect(savedAfterReloadHeaders).not.toBeNull()
+    }, WAIT_OPTS)
+    expect(savedAfterReloadHeaders!['X-Expected-Revision-Id']).toBe('rev-11')
   }, TEST_TIMEOUT_MS)
 })

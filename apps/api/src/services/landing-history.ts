@@ -45,6 +45,7 @@ export type LandingRestoreMode = 'draft' | 'section_draft' | 'publish';
 export interface LandingRestoreInput {
     mode: LandingRestoreMode;
     sectionKey?: LandingSectionKey;
+    expectedRevisionId?: string | null;
 }
 
 export interface LandingRevisionReadResult {
@@ -86,11 +87,13 @@ interface Transitions {
     restoreLandingRevisionToDraft?(
         capability: AdminCapability,
         historicalRevisionId: string,
-        sectionKey?: LandingSectionKey
+        sectionKey?: LandingSectionKey,
+        options?: { expectedRevisionId?: string | null }
     ): Promise<unknown>;
     restoreAndPublishLandingRevision?(
         capability: AdminCapability,
-        historicalRevisionId: string
+        historicalRevisionId: string,
+        options?: { expectedRevisionId?: string | null }
     ): Promise<unknown>;
 }
 
@@ -231,11 +234,14 @@ export const createLandingHistory = (
         },
 
         async restore(capability, revisionId, input) {
+            const options = input.expectedRevisionId !== undefined
+                ? { expectedRevisionId: input.expectedRevisionId }
+                : undefined;
             if (input.mode === 'publish') {
                 if (typeof transitions.restoreAndPublishLandingRevision !== 'function') {
                     throw new Error('Restore and publish transition is not available.');
                 }
-                return transitions.restoreAndPublishLandingRevision(capability, revisionId);
+                return transitions.restoreAndPublishLandingRevision(capability, revisionId, options);
             }
             if (typeof transitions.restoreLandingRevisionToDraft !== 'function') {
                 throw new Error('Restore to draft transition is not available.');
@@ -244,9 +250,9 @@ export const createLandingHistory = (
                 if (!input.sectionKey) {
                     throw new Error('Section key is required for section_draft restore.');
                 }
-                return transitions.restoreLandingRevisionToDraft(capability, revisionId, input.sectionKey);
+                return transitions.restoreLandingRevisionToDraft(capability, revisionId, input.sectionKey, options);
             }
-            return transitions.restoreLandingRevisionToDraft(capability, revisionId);
+            return transitions.restoreLandingRevisionToDraft(capability, revisionId, undefined, options);
         },
 
         async publishHero(capability, hero) {

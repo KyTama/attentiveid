@@ -48,6 +48,7 @@ export interface LivePreviewFrameProps {
   previewLocale: PreviewLocale
   onPreviewLocaleChange: (locale: PreviewLocale) => void
   activeSectionKey?: string
+  previewTargetLabel?: string
   onOpenExternalPreview?: () => void
   externalPreviewLoading?: boolean
   revisionBanner?: LivePreviewRevisionBanner | null
@@ -97,6 +98,7 @@ export function LivePreviewFrame({
   previewLocale,
   onPreviewLocaleChange,
   activeSectionKey,
+  previewTargetLabel,
   onOpenExternalPreview,
   externalPreviewLoading = false,
   revisionBanner,
@@ -252,6 +254,9 @@ export function LivePreviewFrame({
 
   const previewTree = inRouter ? previewInner : <MemoryRouter>{previewInner}</MemoryRouter>
 
+  const resolvedTargetLabel =
+    previewTargetLabel ?? tx('Pratinjau Draf', 'Draft Preview')
+
   return (
     <div
       className={cn(
@@ -263,7 +268,7 @@ export function LivePreviewFrame({
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
             <Eye className="size-4 text-gold-600 dark:text-gold-400" strokeWidth={1.75} aria-hidden="true" />
-            <span>{tx('Pratinjau Live', 'Live Preview')}</span>
+            <span>{resolvedTargetLabel}</span>
           </span>
 
           {allowModeToggle && onModeChange && (
@@ -455,7 +460,7 @@ export function LivePreviewFrame({
           >
             <iframe
               ref={iframeRef}
-              title="Live Preview"
+              title={resolvedTargetLabel}
               srcDoc={PREVIEW_SRC_DOC}
               onLoad={syncIframeDocument}
               className="block border-0 bg-white"

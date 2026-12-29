@@ -1,3 +1,4 @@
+import { getMediaFallback, resolveCmsMediaUrl } from '@attentiveid/shared'
 import { motion } from 'framer-motion'
 import { Building2, Check, MessageCircle, Video } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -107,14 +108,13 @@ export function ConsultationReassurance() {
           <figure className="relative min-h-[24rem] overflow-hidden bg-[#d9c1a4] lg:min-h-full">
             {(() => {
               const sectionMedia = managed?.section.media
-              const sessionImageSrc = sectionMedia?.reference
-                ? (sectionMedia.reference.startsWith('/') ? sectionMedia.reference : `/${sectionMedia.reference}`)
-                : '/images/figma/remote-counseling-session.webp'
+              const fallbackMedia = getMediaFallback('pricing')
+              const sessionImageSrc = resolveCmsMediaUrl(sectionMedia?.reference) ?? fallbackMedia.src
               const sessionImageAlt = (sectionMedia?.alt && managed?.locale && sectionMedia.alt[managed.locale])
                 ? sectionMedia.alt[managed.locale]
                 : t('homepage.pricing.imageAlt')
-              const sessionImageWidth = sectionMedia?.width ?? 919
-              const sessionImageHeight = sectionMedia?.height ?? 1431
+              const sessionImageWidth = sectionMedia?.width ?? fallbackMedia.width
+              const sessionImageHeight = sectionMedia?.height ?? fallbackMedia.height
 
               return (
                 <img

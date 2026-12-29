@@ -8,7 +8,7 @@ import {
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
-import { HIGHLIGHT_VIDEO_MAX_DURATION_SECONDS } from '@attentiveid/shared'
+import { BOOKING_URL, HIGHLIGHT_VIDEO_MAX_DURATION_SECONDS } from '@attentiveid/shared'
 import { INTERACTIVE_SPRING } from '@/lib/motion'
 import {
   isExternalCmsHref,
@@ -590,7 +590,7 @@ export function HomepageHero() {
       title: t('homepage.campaigns.booking.title'),
       description: t('homepage.campaigns.booking.description'),
       cta: t('homepage.campaigns.booking.cta'),
-      url: 'https://attentiveid.com/booking',
+      url: BOOKING_URL,
     },
   ]
 

@@ -7,6 +7,7 @@ import {
   BilingualField,
   MediaPickerField,
   RepeaterList,
+  reindexPositions,
 } from '@/components/cms'
 import { useTx } from '@/features/i18n/use-tx'
 import {
@@ -114,6 +115,19 @@ export function SupportExplorerEditor({
                 },
               ],
             }))
+          }
+          onDuplicate={(idx) =>
+            onCommitChange((prev) => {
+              const source = prev.items[idx]
+              if (!source || prev.items.length >= LANDING_REPEATER_BOUNDS.supportExplorer.max) return prev
+              const cloned = {
+                ...structuredClone(source),
+                id: generateSafeCmsId('support'),
+              }
+              const nextItems = [...prev.items]
+              nextItems.splice(idx + 1, 0, cloned)
+              return { ...prev, items: reindexPositions(nextItems) }
+            })
           }
           onReorder={(nextItems) =>
             onCommitChange((prev) => ({ ...prev, items: nextItems }))

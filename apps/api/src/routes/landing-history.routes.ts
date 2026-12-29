@@ -1,7 +1,9 @@
 import { Elysia, t } from 'elysia';
 import { LANDING_SECTION_ORDER, type LandingSectionKey } from '@attentiveid/shared';
+import { customMay } from '../security/custom-access';
 import { createRoleGuardPlugin } from '../security/role-guard';
 import { createAdminCapability } from '../services/authorization-capability';
+import { StaleLandingRevisionError } from '../services/content-transitions';
 import type { HeroSection, LandingHistory, LandingRestoreMode } from '../services/landing-history';
 import type { AuthTokenService, AuthUserRepository } from './auth';
 
@@ -56,7 +58,11 @@ export const createLandingHistoryRoutes = (dependencies: LandingHistoryRoutesDep
             const hero = await heroOf(params.id);
             return hero ? { status: 'success', data: { hero } } : fail(set, 404, 'Versi ini tidak bisa dibaca.');
         }, { requireRole: 'admin', detail: { tags: ['Landing CMS'], summary: 'Full revision snapshot or highlight of one version' } })
-        .post('/api/admin/landing/history/:id/restore', async ({ params, body, set, currentUser }: any) => {
+        .post('/api/admin/landing/history/:id/restore', async ({ params, body, request, set, currentUser }: any) => {
+            if (!customMay(currentUser, 'landing', 'U')) {
+                set.status = 403;
+                return { status: 'forbidden', message: 'Akses ditolak untuk memulihkan revisi halaman utama.' };
+            }
             if (typeof params.id !== 'string' || !UUID.test(params.id)) {
                 return fail(set, 404, 'Versi ini tidak bisa dibaca.');
             }
@@ -67,6 +73,19 @@ export const createLandingHistoryRoutes = (dependencies: LandingHistoryRoutesDep
             const sectionKey = body?.sectionKey;
             if (mode === 'section_draft' && (typeof sectionKey !== 'string' || !SECTION_KEYS.has(sectionKey))) {
                 return fail(set, 400, 'Section yang dipilih tidak valid.');
+            }
+            const rawBodyRev = typeof body?.expectedRevisionId === 'string' ? body.expectedRevisionId.trim() : '';
+            const rawHeaderRev = typeof request?.headers?.get?.('x-expected-revision-id') === 'string'
+                ? request.headers.get('x-expected-revision-id')!.trim()
+                : '';
+            const expectedRevisionId = rawBodyRev || rawHeaderRev || null;
+            if (!expectedRevisionId) {
+                set.status = 400;
+                return {
+                    status: 'badRequest',
+                    code: 'MISSING_EXPECTED_REVISION',
+                    message: 'expectedRevisionId wajib disertakan untuk mencegah penimpaan revisi.',
+                };
             }
             if (typeof history.revision === 'function') {
                 const existing = await history.revision(params.id);
@@ -79,10 +98,39 @@ export const createLandingHistoryRoutes = (dependencies: LandingHistoryRoutesDep
             try {
                 const restored = await history.restore(createAdminCapability(currentUser.id), params.id, {
                     mode: mode as LandingRestoreMode,
+                    expectedRevisionId,
                     ...(mode === 'section_draft' ? { sectionKey: sectionKey as LandingSectionKey } : {}),
                 });
-                return { status: 'success', data: restored };
+                const restoredRecord = (restored && typeof restored === 'object' ? restored : {}) as Record<string, unknown>;
+                const currentRevisionId = (restoredRecord.currentRevisionId as string | undefined)
+                    ?? (restoredRecord.publishedRevisionId as string | undefined)
+                    ?? (restoredRecord.revision as { id?: string } | undefined)?.id
+                    ?? (restoredRecord.id as string | undefined)
+                    ?? null;
+                const hasActiveDraft = typeof restoredRecord.hasActiveDraft === 'boolean'
+                    ? restoredRecord.hasActiveDraft
+                    : mode !== 'publish';
+                const publishedRevisionId = (restoredRecord.publishedRevisionId as string | undefined) ?? null;
+                return {
+                    status: 'success',
+                    currentRevisionId,
+                    hasActiveDraft,
+                    publishedRevisionId,
+                    data: restored,
+                };
             } catch (err: any) {
+                if (err instanceof StaleLandingRevisionError || err?.code === 'STALE_REVISION') {
+                    set.status = 409;
+                    return {
+                        status: 'conflict',
+                        code: 'STALE_REVISION',
+                        message: 'Editor Anda sudah tertinggal karena admin lain telah menyimpan perubahan baru. Muat versi terbaru terlebih dahulu.',
+                        currentRevisionId: err.currentRevisionId ?? null,
+                        activeDraftRevisionId: err.activeDraftRevisionId ?? null,
+                        publishedRevisionId: err.publishedRevisionId ?? null,
+                        latestRevisionNumber: err.latestRevisionNumber,
+                    };
+                }
                 const msg = String(err?.message || '');
                 if (err?.code === '23505' || msg.includes('duplicate key') || msg.includes('unique constraint')) {
                     return fail(set, 409, 'Terjadi konflik pembaruan draft bersamaan. Silakan coba pulihkan kembali.');
@@ -94,6 +142,10 @@ export const createLandingHistoryRoutes = (dependencies: LandingHistoryRoutesDep
             }
         }, { requireRole: 'admin', body: t.Any(), detail: { tags: ['Landing CMS'], summary: 'Restore a full revision or a single section to draft or publish live' } })
         .post('/api/admin/landing/history/:id/restore-highlight', async ({ params, set, currentUser }: any) => {
+            if (!customMay(currentUser, 'landing', 'U')) {
+                set.status = 403;
+                return { status: 'forbidden', message: 'Akses ditolak untuk memulihkan revisi halaman utama.' };
+            }
             const hero = await heroOf(params.id);
             if (!hero) return fail(set, 404, 'Versi ini tidak bisa dibaca.');
             try {

@@ -1,7 +1,13 @@
-import { moveBookingLinks } from '@attentiveid/shared';
 import { Elysia, t } from 'elysia';
 import path from 'node:path';
-import { isVideoMediaReference, stripHiddenHeroParts, trimPublicTestimonials } from '@attentiveid/shared';
+import {
+    inferMediaMimeType,
+    isVideoMediaReference,
+    moveBookingLinks,
+    resolveCmsMediaUrl,
+    stripHiddenHeroParts,
+    trimPublicTestimonials
+} from '@attentiveid/shared';
 import { getMediaFilePath } from '../services/media-storage';
 import type { LandingContentRead } from '../repositories/landing-content.repository';
 import type {
@@ -94,13 +100,18 @@ export const createPublicContentRoutes = (dependencies: PublicContentDependencie
             const heroSection = landing?.content.sections.find((s) => s.key === 'hero');
             const mediaRef = heroSection?.media?.reference;
             if (mediaRef && !isVideoMediaReference(mediaRef)) {
-                const cleanRef = mediaRef.startsWith('/') ? mediaRef.slice(1) : mediaRef;
-                const diskPath = getMediaFilePath(cleanRef) || path.resolve(process.cwd(), 'apps/web/public', cleanRef);
-                const file = Bun.file(diskPath);
-                if (await file.exists()) {
-                    set.headers['content-type'] = file.type || 'image/jpeg';
-                    set.headers['cache-control'] = 'public, max-age=3600, stale-while-revalidate=86400';
-                    return file;
+                const resolvedRef = resolveCmsMediaUrl(mediaRef);
+                const cleanRef = resolvedRef && resolvedRef.startsWith('/') ? resolvedRef.slice(1) : null;
+                if (cleanRef) {
+                    const mediaRelativeRef = cleanRef.replace(/^media\//, '');
+                    const diskPath = (cleanRef.startsWith('media/') ? getMediaFilePath(mediaRelativeRef) : null)
+                        || path.resolve(process.cwd(), 'apps/web/public', cleanRef);
+                    const file = Bun.file(diskPath);
+                    if (await file.exists()) {
+                        set.headers['content-type'] = inferMediaMimeType(diskPath);
+                        set.headers['cache-control'] = 'public, max-age=3600, stale-while-revalidate=86400';
+                        return file;
+                    }
                 }
             }
         } catch {

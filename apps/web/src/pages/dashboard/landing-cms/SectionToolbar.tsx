@@ -16,76 +16,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useTx } from '@/features/i18n/use-tx'
 import { cn } from '@/lib/utils'
-
-export interface SectionDisplayInfo {
-  labelId: string
-  labelEn: string
-  descriptionId: string
-  descriptionEn: string
-}
-
-export const LANDING_SECTION_META: Record<LandingSectionKey, SectionDisplayInfo> = {
-  hero: {
-    labelId: 'Hero & Visual Carousel',
-    labelEn: 'Hero & Visual Carousel',
-    descriptionId: 'Banner utama beranda, 5+ slide showcase, kartu program unggulan, dan metrik kepercayaan.',
-    descriptionEn: 'Primary homepage hero, 5+ showcase slides, featured campaign cards, and trust metrics.',
-  },
-  supportExplorer: {
-    labelId: 'Area Layanan & Dukungan',
-    labelEn: 'Support & Care Areas',
-    descriptionId: 'Daftar topik konseling & asesmen lengkap dengan tautan layanan serta ilustrasi.',
-    descriptionEn: 'Counseling and assessment topic cards with action links and illustrations.',
-  },
-  carePromise: {
-    labelId: 'Komitmen Layanan',
-    labelEn: 'Care Promise',
-    descriptionId: 'Nilai etika HIMPSI, empati klinis, dan komitmen kualitas sesi Attentive.id.',
-    descriptionEn: 'Clinical ethics, empathy standards, and service quality commitments.',
-  },
-  featuredPsychologists: {
-    labelId: 'Psikolog Pilihan',
-    labelEn: 'Featured Psychologists',
-    descriptionId: 'Judul dan ajakan lihat seluruh direktori psikolog berizin SIP resmi.',
-    descriptionEn: 'Section heading and call-to-action for the licensed psychologist directory.',
-  },
-  careJourney: {
-    labelId: 'Alur Konseling',
-    labelEn: 'Care Journey',
-    descriptionId: 'Tahapan langkah memulai sesi konseling beserta poin detail per langkah.',
-    descriptionEn: 'Step-by-step onboarding journey and bulleted highlights for each stage.',
-  },
-  clientStories: {
-    labelId: 'Ulasan & Sorotan',
-    labelEn: 'Client Stories',
-    descriptionId: 'Ringkasan rating Google, kontrol jumlah tampil di beranda, dan daftar testimoni klien.',
-    descriptionEn: 'Google rating header, homepage visibility cap, and client testimonial cards.',
-  },
-  consultationReassurance: {
-    labelId: 'Konsultasi & Biaya',
-    labelEn: 'Consultation & Pricing',
-    descriptionId: 'Transparansi biaya sesi, poin fasilitas, info sesi online/offline, dan foto sesi.',
-    descriptionEn: 'Session pricing, included benefits, online/in-person details, and clinic photo.',
-  },
-  ourLocations: {
-    labelId: 'Lokasi Praktik & Cabang',
-    labelEn: 'Clinic Locations & Branches',
-    descriptionId: 'Daftar cabang klinik (Jakarta, BSD, Malang), peta, fasilitas, dan poin kenyamanan ruang.',
-    descriptionEn: 'Clinic branches, Google Maps links, highlights, and clinical space reassurances.',
-  },
-  frequentlyAskedQuestions: {
-    labelId: 'Tanya Jawab (FAQ)',
-    labelEn: 'Frequently Asked Questions',
-    descriptionId: 'Pertanyaan umum calon klien beserta foto ruang klinik pendamping.',
-    descriptionEn: 'Frequently asked questions paired with the clinic room photograph.',
-  },
-  closingInvitation: {
-    labelId: 'Ajakan Penutup',
-    labelEn: 'Closing Invitation',
-    descriptionId: 'Call-to-action reservasi akhir, tautan direktori, kontak WhatsApp, dan banner penutup.',
-    descriptionEn: 'Final booking invitation, directory link, WhatsApp contact, and closing visual.',
-  },
-}
+import { getLandingSectionDefinition } from './section-registry'
 
 export function asFieldError(
   err: string | { id?: string; en?: string } | undefined,
@@ -108,6 +39,7 @@ export interface SectionEditorProps<S extends LandingSection> {
       slug?: string
       altId?: string
       altEn?: string
+      allowVideo?: boolean
     },
   ) => Promise<LandingMedia>
 }
@@ -216,9 +148,9 @@ export function SectionToolbar({
 }: SectionToolbarProps) {
   const { tx, isEn } = useTx()
   const [confirmResetOpen, setConfirmResetOpen] = useState(false)
-  const meta = LANDING_SECTION_META[sectionKey]
-  const label = isEn ? meta.labelEn : meta.labelId
-  const description = isEn ? meta.descriptionEn : meta.descriptionId
+  const meta = getLandingSectionDefinition(sectionKey)
+  const label = isEn ? meta.label.en : meta.label.id
+  const description = isEn ? meta.description.en : meta.description.id
 
   return (
     <div className="@container/toolbar w-full rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/70 sm:p-5">

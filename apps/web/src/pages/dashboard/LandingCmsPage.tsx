@@ -1,14 +1,12 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 import { ExternalLink, Loader2 } from 'lucide-react'
 import {
   createDefaultLandingContent,
-  getDefaultLandingSection,
   getLandingContentValidationIssues,
   normalizeLandingContentMutation,
   resolveLandingSectionOrder,
   type CmsValidationIssue,
   type HeroEditorSubTab,
-  type HeroSection,
   type LandingContentMutation,
   type LandingMedia,
   type LandingSection,
@@ -16,6 +14,7 @@ import {
 } from '@attentiveid/shared'
 import {
   CmsConfirmDialog,
+  CmsConflictDialog,
   CmsEditorShell,
   LivePreviewFrame,
   buildValidationIssueLookup,
@@ -29,28 +28,22 @@ import {
   type PreviewMode,
   type PreviewViewport,
 } from '@/components/cms'
-import { Homepage, renderLandingSectionByKey } from '@/components/landing/Homepage'
+import { Homepage } from '@/components/landing/Homepage'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/features/auth/auth-context'
 import { LandingContentProvider } from '@/features/content/LandingContentProvider'
 import { useTx } from '@/features/i18n/use-tx'
-import { CareJourneyEditor } from './landing-cms/CareJourneyEditor'
-import { CarePromiseEditor } from './landing-cms/CarePromiseEditor'
-import { ClientStoriesEditor } from './landing-cms/ClientStoriesEditor'
-import { ClosingInvitationEditor } from './landing-cms/ClosingInvitationEditor'
-import { ConsultationReassuranceEditor } from './landing-cms/ConsultationReassuranceEditor'
-import { FaqSectionEditor } from './landing-cms/FaqSectionEditor'
-import { FeaturedPsychologistsEditor } from './landing-cms/FeaturedPsychologistsEditor'
-import { HeroSectionEditor } from './landing-cms/HeroSectionEditor'
 import {
   LandingRevisionDrawer,
   type PreviewRevisionPayload,
   type RestoreRevisionMode,
 } from './landing-cms/LandingRevisionDrawer'
 import { LandingSectionNav } from './landing-cms/LandingSectionNav'
-import { OurLocationsEditor } from './landing-cms/OurLocationsEditor'
-import { LANDING_SECTION_META, SectionToolbar } from './landing-cms/SectionToolbar'
-import { SupportExplorerEditor } from './landing-cms/SupportExplorerEditor'
+import { SectionToolbar } from './landing-cms/SectionToolbar'
+import {
+  getLandingSectionDefinition,
+  type LandingSectionEditorProps,
+} from './landing-cms/section-registry'
 
 function extractApiErrorMessage(data: unknown, fallback: string): string {
   const record = (data && typeof data === 'object' ? data : {}) as { errors?: unknown; message?: unknown }
@@ -70,13 +63,22 @@ export function LandingCmsPage() {
   const [activeSectionKey, setActiveSectionKey] = useState<LandingSectionKey>('hero')
   const [activeHeroSubTab, setActiveHeroSubTab] = useState<HeroEditorSubTab>('copy')
   const [activeHeroSlideIndex, setActiveHeroSlideIndex] = useState(0)
-  const [localeMode, setLocaleMode] = useState<CmsLocaleMode>('dual')
+  const [localeMode, setLocaleMode] = useState<CmsLocaleMode>('id')
   const [previewMode, setPreviewMode] = useState<PreviewMode>('section')
   const [previewViewport, setPreviewViewport] = useState<PreviewViewport>('desktop')
   const [previewLocale, setPreviewLocale] = useState<PreviewLocale>('id')
 
   const [hasActiveDraft, setHasActiveDraft] = useState(false)
+  const [isLoading, setIsLoading] = useState(true)
+  const [expectedRevisionId, setExpectedRevisionId] = useState<string | null>(null)
+  const [currentRevisionNumber, setCurrentRevisionNumber] = useState<number | null>(null)
   const [isMutating, setIsMutating] = useState(false)
+  const [isReloadingLatest, setIsReloadingLatest] = useState(false)
+  const [conflictState, setConflictState] = useState<{
+    open: boolean
+    latestRevisionNumber?: number | null
+    currentRevisionId?: string | null
+  }>({ open: false })
   const [validationIssues, setValidationIssues] = useState<CmsValidationIssue[]>([])
   const [statusBanner, setStatusBanner] = useState<CmsEditorStatusBanner | null>(null)
   const [publishConfirmOpen, setPublishConfirmOpen] = useState(false)
@@ -86,26 +88,84 @@ export function LandingCmsPage() {
   const editorRootRef = useRef<HTMLDivElement>(null)
   const baseUrl = import.meta.env.VITE_API_URL || (typeof window !== 'undefined' ? window.location.origin : '')
 
+  const notify = useCallback((tone: 'success' | 'error' | 'info', message: string) => {
+    setStatusBanner({ tone, message, onDismiss: () => setStatusBanner(null) })
+  }, [])
+
+  const applyLandingStateResponse = useCallback(
+    (data: {
+      status?: string
+      content?: LandingContentMutation | null
+      revision?: { id?: string; revisionNumber?: number; status?: string } | null
+      activeDraftRevisionId?: string | null
+      publishedRevisionId?: string | null
+      currentRevisionId?: string | null
+      hasActiveDraft?: boolean
+    } | null) => {
+      if (data?.status !== 'success' || !data.content) return false
+      history.resetBaseline(normalizeLandingContentMutation(data.content))
+      setHasActiveDraft(Boolean(data.hasActiveDraft || data.revision?.status === 'draft'))
+      const nextRevisionId =
+        data.currentRevisionId
+        ?? data.activeDraftRevisionId
+        ?? data.publishedRevisionId
+        ?? data.revision?.id
+        ?? null
+      setExpectedRevisionId(nextRevisionId)
+      const nextRevNum =
+        typeof data.revision?.revisionNumber === 'number' && Number.isFinite(data.revision.revisionNumber)
+          ? data.revision.revisionNumber
+          : null
+      setCurrentRevisionNumber(nextRevNum)
+      setValidationIssues([])
+      setPreviewRevision(null)
+      return true
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  )
+
   useEffect(() => {
     let active = true
+    setIsLoading(true)
     fetch(`${baseUrl}/api/admin/landing`, { headers: getAuthHeaders() })
       .then(async (res) => (res.ok ? res.json() : null))
-      .then((data: { status?: string; content?: LandingContentMutation | null; revision?: { status?: string } | null; hasActiveDraft?: boolean } | null) => {
-        if (!active || data?.status !== 'success' || !data.content) return
-        history.resetBaseline(normalizeLandingContentMutation(data.content))
-        setHasActiveDraft(Boolean(data.hasActiveDraft || data.revision?.status === 'draft'))
+      .then((data) => {
+        if (!active) return
+        applyLandingStateResponse(data)
       })
       .catch(() => {})
+      .finally(() => {
+        if (active) setIsLoading(false)
+      })
     return () => { active = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [baseUrl, getAuthHeaders])
 
+  const handleReloadLatest = async () => {
+    if (isReloadingLatest) return
+    setIsReloadingLatest(true)
+    try {
+      const res = await fetch(`${baseUrl}/api/admin/landing`, {
+        headers: getAuthHeaders(),
+        cache: 'no-store',
+      })
+      const data = res.ok ? await res.json().catch(() => null) : null
+      if (applyLandingStateResponse(data)) {
+        setConflictState({ open: false })
+        notify('info', tx('Versi terbaru berhasil dimuat ke editor.', 'Latest version loaded into editor.'))
+      } else {
+        notify('error', tx('Gagal memuat versi terbaru dari server.', 'Failed to reload latest version from server.'))
+      }
+    } catch {
+      notify('error', tx('Gagal terhubung ke server.', 'Unable to connect to server.'))
+    } finally {
+      setIsReloadingLatest(false)
+    }
+  }
+
   const draft = history.value
   const issueLookup = useMemo(() => buildValidationIssueLookup(validationIssues), [validationIssues])
-
-  const notify = useCallback((tone: 'success' | 'error' | 'info', message: string) => {
-    setStatusBanner({ tone, message, onDismiss: () => setStatusBanner(null) })
-  }, [])
 
   const jumpToIssue = useCallback((issue: CmsValidationIssue) => {
     scrollToFirstValidationIssue(issue, {
@@ -130,7 +190,13 @@ export function LandingCmsPage() {
     return normalized
   }, [history.value, jumpToIssue, notify, tx])
 
-  const runLandingMutation = async <T extends { status?: string; issues?: CmsValidationIssue[] }>(
+  const runLandingMutation = async <T extends {
+    status?: string
+    code?: string
+    issues?: CmsValidationIssue[]
+    currentRevisionId?: string | null
+    latestRevisionNumber?: number
+  }>(
     path: string,
     method: 'PUT' | 'POST',
     body: unknown,
@@ -139,13 +205,40 @@ export function LandingCmsPage() {
     setStatusBanner(null)
     setIsMutating(true)
     try {
+      const headers: Record<string, string> = {
+        ...getAuthHeaders(),
+        'Content-Type': 'application/json',
+      }
+      if (expectedRevisionId) {
+        headers['X-Expected-Revision-Id'] = expectedRevisionId
+      }
       const res = await fetch(`${baseUrl}/api/admin/landing${path}`, {
         method,
-        headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(body),
       })
       const data = (await res.json().catch(() => ({}))) as T
       if (res.ok && (data.status === undefined || data.status === 'success')) return data
+      if (res.status === 409 && (data.code === 'STALE_REVISION' || data.status === 'conflict')) {
+        setPublishConfirmOpen(false)
+        setHistoryDrawerOpen(false)
+        setConflictState({
+          open: true,
+          latestRevisionNumber: data.latestRevisionNumber ?? null,
+          currentRevisionId: data.currentRevisionId ?? null,
+        })
+        notify(
+          'error',
+          extractApiErrorMessage(
+            data,
+            tx(
+              'Editor Anda sudah tertinggal karena admin lain telah menyimpan perubahan baru.',
+              'Your editor is out of date because another administrator saved newer changes.',
+            ),
+          ),
+        )
+        return null
+      }
       if (Array.isArray(data.issues) && data.issues.length > 0) {
         setValidationIssues(data.issues)
         jumpToIssue(data.issues[0]!)
@@ -161,48 +254,87 @@ export function LandingCmsPage() {
   }
 
   const handleSaveDraft = async () => {
-    if (isMutating) return
+    if (isMutating || isLoading) return
     const payload = prepareAndValidate()
     if (!payload) return
-    const data = await runLandingMutation<{ status?: string; revision?: { content?: LandingContentMutation }; issues?: CmsValidationIssue[] }>(
+    const data = await runLandingMutation<{
+      status?: string
+      currentRevisionId?: string | null
+      revision?: { id?: string; revisionNumber?: number; content?: LandingContentMutation }
+      issues?: CmsValidationIssue[]
+    }>(
       '/draft', 'PUT', payload, tx('Gagal menyimpan draft', 'Failed to save draft'),
     )
     if (!data) return
+    const nextRevisionId = data.currentRevisionId ?? data.revision?.id
+    if (nextRevisionId !== undefined) setExpectedRevisionId(nextRevisionId)
+    if (typeof data.revision?.revisionNumber === 'number' && Number.isFinite(data.revision.revisionNumber)) {
+      setCurrentRevisionNumber(data.revision.revisionNumber)
+    }
     history.markSaved(normalizeLandingContentMutation(data.revision?.content ?? payload))
     setHasActiveDraft(true)
     notify('success', tx('Draft landing page berhasil disimpan!', 'Landing page draft saved successfully!'))
   }
 
   const handleRequestPublish = () => {
-    if (!isMutating && prepareAndValidate()) setPublishConfirmOpen(true)
+    if (!isMutating && !isLoading && prepareAndValidate()) setPublishConfirmOpen(true)
   }
 
   const handleConfirmPublish = async () => {
-    if (isMutating) return
+    if (isMutating || isLoading) return
     const payload = prepareAndValidate()
     if (!payload) return setPublishConfirmOpen(false)
-    const data = await runLandingMutation<{ status?: string; content?: LandingContentMutation; issues?: CmsValidationIssue[] }>(
+    const data = await runLandingMutation<{
+      status?: string
+      revisionId?: string
+      revisionNumber?: number
+      currentRevisionId?: string | null
+      publishedRevisionId?: string | null
+      content?: LandingContentMutation
+      issues?: CmsValidationIssue[]
+    }>(
       '/publish', 'POST', payload, tx('Gagal menerbitkan konten', 'Failed to publish'),
     )
     setPublishConfirmOpen(false)
     if (!data) return
+    const nextRevisionId = data.currentRevisionId ?? data.publishedRevisionId ?? data.revisionId
+    if (nextRevisionId !== undefined) setExpectedRevisionId(nextRevisionId)
+    if (typeof data.revisionNumber === 'number' && Number.isFinite(data.revisionNumber)) {
+      setCurrentRevisionNumber(data.revisionNumber)
+    }
     history.markSaved(normalizeLandingContentMutation(data.content ?? payload))
     setHasActiveDraft(false)
     notify('success', tx('Content landing page LIVE berhasil diperbarui!', 'Live landing page content updated!'))
   }
 
   const handleExternalPreview = async () => {
-    if (isMutating) return
+    if (isMutating || isLoading) return
     const payload = prepareAndValidate()
     if (!payload) return
     const previewWindow = typeof window !== 'undefined' && typeof window.open === 'function' ? window.open('', '_blank') : null
     if (previewWindow) {
       try { previewWindow.opener = null } catch { /* ignore */ }
     }
-    const data = await runLandingMutation<{ status?: string; capability?: string; issues?: CmsValidationIssue[] }>(
+    const data = await runLandingMutation<{
+      status?: string
+      capability?: string
+      revisionId?: string
+      revisionNumber?: number
+      currentRevisionId?: string | null
+      issues?: CmsValidationIssue[]
+    }>(
       '/preview', 'POST', payload, tx('Gagal membuka pratinjau draft', 'Failed to open draft preview'),
     )
     if (data && typeof data.capability === 'string') {
+      const nextRevisionId = data.currentRevisionId ?? data.revisionId
+      if (nextRevisionId) {
+        setExpectedRevisionId(nextRevisionId)
+      }
+      if (typeof data.revisionNumber === 'number' && Number.isFinite(data.revisionNumber)) {
+        setCurrentRevisionNumber(data.revisionNumber)
+      }
+      setHasActiveDraft(true)
+      history.markSaved(payload)
       const previewUrl = `/preview/landing#capability=${encodeURIComponent(data.capability)}`
       if (previewWindow) previewWindow.location.href = previewUrl
       else if (typeof window !== 'undefined') window.location.assign(previewUrl)
@@ -215,20 +347,49 @@ export function LandingCmsPage() {
     if (isMutating) return
     const json = await runLandingMutation<{
       status?: string
+      currentRevisionId?: string | null
+      publishedRevisionId?: string | null
+      revisionNumber?: number
+      hasActiveDraft?: boolean
       issues?: CmsValidationIssue[]
-      data?: { content?: LandingContentMutation; revision?: { content?: LandingContentMutation } }
+      data?: {
+        id?: string
+        currentRevisionId?: string | null
+        publishedRevisionId?: string | null
+        revisionNumber?: number
+        hasActiveDraft?: boolean
+        content?: LandingContentMutation
+        revision?: { id?: string; revisionNumber?: number; content?: LandingContentMutation }
+      }
     }>(
       `/history/${revisionId}/restore`,
       'POST',
-      { mode, ...(sectionKey ? { sectionKey } : {}) },
+      {
+        mode,
+        ...(sectionKey ? { sectionKey } : {}),
+        ...(expectedRevisionId ? { expectedRevisionId } : {}),
+      },
       tx('Gagal memulihkan revisi', 'Failed to restore revision'),
     )
     if (!json) return
+    const nextRevisionId =
+      json.currentRevisionId
+      ?? json.publishedRevisionId
+      ?? json.data?.currentRevisionId
+      ?? json.data?.publishedRevisionId
+      ?? json.data?.revision?.id
+      ?? json.data?.id
+    if (nextRevisionId !== undefined) setExpectedRevisionId(nextRevisionId)
+    const nextRevNum =
+      json.revisionNumber ?? json.data?.revisionNumber ?? json.data?.revision?.revisionNumber
+    if (typeof nextRevNum === 'number' && Number.isFinite(nextRevNum)) {
+      setCurrentRevisionNumber(nextRevNum)
+    }
     const restoredContent = json.data?.content ?? json.data?.revision?.content
     if (restoredContent) history.resetBaseline(normalizeLandingContentMutation(restoredContent))
     setValidationIssues([])
     setPreviewRevision(null)
-    setHasActiveDraft(mode !== 'publish')
+    setHasActiveDraft(typeof json.hasActiveDraft === 'boolean' ? json.hasActiveDraft : mode !== 'publish')
     setHistoryDrawerOpen(false)
     notify(
       'success',
@@ -270,7 +431,7 @@ export function LandingCmsPage() {
   }
 
   const uploadForSection = (sectionKey: LandingSectionKey) =>
-    (file: File, opts?: { itemPosition?: number; slug?: string; altId?: string; altEn?: string }): Promise<LandingMedia> =>
+    (file: File, opts?: { itemPosition?: number; slug?: string; altId?: string; altEn?: string; allowVideo?: boolean }): Promise<LandingMedia> =>
       uploadLandingCmsMedia(file, { sectionKey, ...opts, headers: getAuthHeaders() })
 
   const sectionEditorProps = <S extends LandingSection>(section: S) => ({
@@ -288,43 +449,34 @@ export function LandingCmsPage() {
       const cur = draft.sections.find((s) => s.key === key)
       const base = history.serverSnapshot.sections.find((s) => s.key === key)
       if (JSON.stringify(cur) !== JSON.stringify(base)) {
-        const meta = LANDING_SECTION_META[key]
-        items.push(isEn ? meta.labelEn : meta.labelId)
+        const meta = getLandingSectionDefinition(key)
+        items.push(isEn ? meta.label.en : meta.label.id)
       }
     }
     if (JSON.stringify(resolveLandingSectionOrder(draft)) !== JSON.stringify(resolveLandingSectionOrder(history.serverSnapshot))) {
       items.push(tx('Urutan Section Beranda', 'Homepage Section Order'))
     }
     if (items.length === 0 && hasActiveDraft) items.push(tx('Draf tersimpan siap diterbitkan', 'Saved draft ready to publish'))
+    if (currentRevisionNumber !== null) {
+      items.unshift(tx(`Revisi target: Revisi #${currentRevisionNumber}`, `Target revision: Revision #${currentRevisionNumber}`))
+    }
     return items
-  }, [draft, hasActiveDraft, history.serverSnapshot, isEn, tx])
+  }, [currentRevisionNumber, draft, hasActiveDraft, history.serverSnapshot, isEn, tx])
 
   const deferredPreviewContent = useDeferredValue(previewRevision ? previewRevision.content : draft)
 
-  const renderActiveSectionEditor = () => {
-    switch (activeSection.key) {
-      case 'hero':
-        return (
-          <HeroSectionEditor
-            {...sectionEditorProps<HeroSection>(activeSection)}
-            activeSubTab={activeHeroSubTab}
-            onSubTabChange={setActiveHeroSubTab}
-            activeSlideIndex={activeHeroSlideIndex}
-            onSelectSlideIndex={setActiveHeroSlideIndex}
-            onNotify={notify}
-          />
-        )
-      case 'supportExplorer': return <SupportExplorerEditor {...sectionEditorProps(activeSection)} />
-      case 'carePromise': return <CarePromiseEditor {...sectionEditorProps(activeSection)} />
-      case 'featuredPsychologists': return <FeaturedPsychologistsEditor {...sectionEditorProps(activeSection)} />
-      case 'careJourney': return <CareJourneyEditor {...sectionEditorProps(activeSection)} />
-      case 'clientStories': return <ClientStoriesEditor {...sectionEditorProps(activeSection)} />
-      case 'consultationReassurance': return <ConsultationReassuranceEditor {...sectionEditorProps(activeSection)} />
-      case 'ourLocations': return <OurLocationsEditor {...sectionEditorProps(activeSection)} />
-      case 'frequentlyAskedQuestions': return <FaqSectionEditor {...sectionEditorProps(activeSection)} />
-      case 'closingInvitation': return <ClosingInvitationEditor {...sectionEditorProps(activeSection)} />
-    }
-  }
+  const previewTargetLabel = previewRevision
+    ? tx(`Pratinjau Revisi #${previewRevision.number}`, `Revision #${previewRevision.number} Preview`)
+    : history.isDirty
+      ? tx('Pratinjau Draf (Belum Disimpan)', 'Unsaved Draft Preview')
+      : hasActiveDraft
+        ? tx('Pratinjau Draf Tersimpan', 'Saved Draft Preview')
+        : tx('Pratinjau Versi Tayang', 'Published Version Preview')
+
+  const activeSectionDefinition = getLandingSectionDefinition(activeSection.key)
+  const ActiveSectionEditor =
+    activeSectionDefinition.Editor as ComponentType<LandingSectionEditorProps<LandingSectionKey>>
+  const FocusedPreviewRenderer = getLandingSectionDefinition(activeSectionKey).Renderer
 
   return (
     <div ref={editorRootRef}>
@@ -347,15 +499,17 @@ export function LandingCmsPage() {
         onSaveDraft={handleSaveDraft}
         onPublish={handleRequestPublish}
         isMutating={isMutating}
+        isLoading={isLoading}
         saveDraftLabel="Simpan Draft"
         publishLabel="Terbitkan ke Publik"
+        previewTitle={previewTargetLabel}
         validationIssues={validationIssues}
         onJumpToIssue={jumpToIssue}
         statusBanner={statusBanner}
         headerActions={
-          <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5" disabled={isMutating} onClick={() => void handleExternalPreview()}>
+          <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5" disabled={isMutating || isLoading} onClick={() => void handleExternalPreview()}>
             {isMutating ? <Loader2 className="size-4 animate-spin" strokeWidth={1.75} aria-hidden="true" /> : <ExternalLink className="size-4" strokeWidth={1.75} aria-hidden="true" />}
-            <span>Preview Draft ↗</span>
+            <span>{tx('Buka Pratinjau URL ↗', 'Open Preview URL ↗')}</span>
           </Button>
         }
         sidebar={
@@ -379,6 +533,7 @@ export function LandingCmsPage() {
             previewLocale={previewLocale}
             onPreviewLocaleChange={setPreviewLocale}
             activeSectionKey={activeSectionKey}
+            previewTargetLabel={previewTargetLabel}
             onOpenExternalPreview={() => void handleExternalPreview()}
             externalPreviewLoading={isMutating}
             revisionBanner={previewRevision ? {
@@ -396,7 +551,9 @@ export function LandingCmsPage() {
               onActiveHeroSlideChange={setActiveHeroSlideIndex}
             >
               {previewMode === 'section' ? (
-                <div data-preview-section={activeSectionKey}>{renderLandingSectionByKey(activeSectionKey)}</div>
+                <div data-preview-section={activeSectionKey}>
+                  <FocusedPreviewRenderer />
+                </div>
               ) : (
                 <Homepage />
               )}
@@ -416,10 +573,17 @@ export function LandingCmsPage() {
           }))}
           onResetDefault={() => history.commit((prev) => ({
             ...prev,
-            sections: prev.sections.map((s) => (s.key === activeSectionKey ? getDefaultLandingSection(activeSectionKey) : s)) as LandingContentMutation['sections'],
+            sections: prev.sections.map((s) => (s.key === activeSectionKey ? getLandingSectionDefinition(activeSectionKey).getDefault() : s)) as LandingContentMutation['sections'],
           }))}
         />
-        {renderActiveSectionEditor()}
+        <ActiveSectionEditor
+          {...(sectionEditorProps(activeSection) as LandingSectionEditorProps<LandingSectionKey>)}
+          activeSubTab={activeHeroSubTab}
+          onSubTabChange={setActiveHeroSubTab}
+          activeSlideIndex={activeHeroSlideIndex}
+          onSelectSlideIndex={setActiveHeroSlideIndex}
+          onNotify={notify}
+        />
       </CmsEditorShell>
 
       <LandingRevisionDrawer
@@ -455,6 +619,15 @@ export function LandingCmsPage() {
         cancelLabel={tx('Tetap di Editor', 'Stay in Editor')}
         tone="warning"
         onConfirm={unsavedGuard.confirmNavigation}
+      />
+
+      <CmsConflictDialog
+        open={conflictState.open}
+        onOpenChange={(open) => setConflictState((prev) => ({ ...prev, open }))}
+        latestRevisionNumber={conflictState.latestRevisionNumber}
+        localDraft={draft}
+        reloading={isReloadingLatest}
+        onReloadLatest={handleReloadLatest}
       />
     </div>
   )

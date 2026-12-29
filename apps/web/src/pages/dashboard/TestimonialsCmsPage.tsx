@@ -18,6 +18,7 @@ import {
 import {
   BilingualField,
   CmsConfirmDialog,
+  CmsConflictDialog,
   CmsEditorShell,
   LivePreviewFrame,
   RepeaterList,
@@ -72,13 +73,21 @@ export function TestimonialsCmsPage() {
   const history = useCmsHistory<LandingContentMutation>(initialContent)
   const unsavedGuard = useUnsavedChangesGuard({ isDirty: history.isDirty })
 
-  const [localeMode, setLocaleMode] = useState<CmsLocaleMode>('dual')
+  const [localeMode, setLocaleMode] = useState<CmsLocaleMode>('id')
   const [previewViewport, setPreviewViewport] = useState<PreviewViewport>('desktop')
   const [previewLocale, setPreviewLocale] = useState<PreviewLocale>('id')
 
   const [isLoading, setIsLoading] = useState(true)
   const [isMutating, setIsMutating] = useState(false)
+  const [isReloadingLatest, setIsReloadingLatest] = useState(false)
   const [hasActiveDraft, setHasActiveDraft] = useState(false)
+  const [expectedRevisionId, setExpectedRevisionId] = useState<string | null>(null)
+  const [currentRevisionNumber, setCurrentRevisionNumber] = useState<number | null>(null)
+  const [conflictState, setConflictState] = useState<{
+    open: boolean
+    latestRevisionNumber?: number | null
+    currentRevisionId?: string | null
+  }>({ open: false })
   const [validationIssues, setValidationIssues] = useState<CmsValidationIssue[]>([])
   const [statusBanner, setStatusBanner] = useState<CmsEditorStatusBanner | null>(null)
   const [publishConfirmOpen, setPublishConfirmOpen] = useState(false)
@@ -93,18 +102,47 @@ export function TestimonialsCmsPage() {
     setStatusBanner({ tone, message, onDismiss: () => setStatusBanner(null) })
   }, [])
 
+  const applyLandingStateResponse = useCallback(
+    (data: {
+      status?: string
+      content?: LandingContentMutation | null
+      revision?: { id?: string; revisionNumber?: number; status?: string } | null
+      activeDraftRevisionId?: string | null
+      publishedRevisionId?: string | null
+      currentRevisionId?: string | null
+      hasActiveDraft?: boolean
+    } | null) => {
+      if (data?.status !== 'success' || !data.content) return false
+      history.resetBaseline(normalizeLandingContentMutation(data.content))
+      setHasActiveDraft(Boolean(data.hasActiveDraft || data.revision?.status === 'draft'))
+      const nextRevisionId =
+        data.currentRevisionId
+        ?? data.activeDraftRevisionId
+        ?? data.publishedRevisionId
+        ?? data.revision?.id
+        ?? null
+      setExpectedRevisionId(nextRevisionId)
+      const nextRevNum =
+        typeof data.revision?.revisionNumber === 'number' && Number.isFinite(data.revision.revisionNumber)
+          ? data.revision.revisionNumber
+          : null
+      setCurrentRevisionNumber(nextRevNum)
+      setValidationIssues([])
+      return true
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  )
+
   useEffect(() => {
     let active = true
     setIsLoading(true)
 
     fetch(`${baseUrl}/api/admin/landing`, { headers: getAuthHeaders() })
       .then(async (res) => (res.ok ? res.json() : null))
-      .then((data: { status?: string; content?: LandingContentMutation | null; revision?: { status?: string } | null; hasActiveDraft?: boolean } | null) => {
+      .then((data) => {
         if (!active) return
-        if (data?.status === 'success' && data.content) {
-          history.resetBaseline(normalizeLandingContentMutation(data.content))
-          setHasActiveDraft(Boolean(data.hasActiveDraft || data.revision?.status === 'draft'))
-        } else {
+        if (!applyLandingStateResponse(data)) {
           notify('error', tx('Gagal memuat data testimoni dari server.', 'Could not load the testimonials from the server.'))
         }
       })
@@ -122,6 +160,28 @@ export function TestimonialsCmsPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [baseUrl, getAuthHeaders])
+
+  const handleReloadLatest = async () => {
+    if (isReloadingLatest) return
+    setIsReloadingLatest(true)
+    try {
+      const res = await fetch(`${baseUrl}/api/admin/landing`, {
+        headers: getAuthHeaders(),
+        cache: 'no-store',
+      })
+      const data = res.ok ? await res.json().catch(() => null) : null
+      if (applyLandingStateResponse(data)) {
+        setConflictState({ open: false })
+        notify('info', tx('Versi terbaru berhasil dimuat ke editor.', 'Latest version loaded into editor.'))
+      } else {
+        notify('error', tx('Gagal memuat data testimoni dari server.', 'Could not load the testimonials from the server.'))
+      }
+    } catch {
+      notify('error', tx('Terjadi kesalahan jaringan saat menghubungi server.', 'Network error while contacting server.'))
+    } finally {
+      setIsReloadingLatest(false)
+    }
+  }
 
   const draft = history.value
   const deferredDraft = useDeferredValue(draft)
@@ -220,7 +280,13 @@ export function TestimonialsCmsPage() {
     setTakenReviews((current) => current.filter((id) => !pendingIds.includes(id)))
   }, [getAuthHeaders, takenReviews])
 
-  const runLandingMutation = async <T extends { status?: string; issues?: CmsValidationIssue[] }>(
+  const runLandingMutation = async <T extends {
+    status?: string
+    code?: string
+    issues?: CmsValidationIssue[]
+    currentRevisionId?: string | null
+    latestRevisionNumber?: number
+  }>(
     path: string,
     method: 'PUT' | 'POST',
     body: LandingContentMutation,
@@ -229,14 +295,40 @@ export function TestimonialsCmsPage() {
     setStatusBanner(null)
     setIsMutating(true)
     try {
+      const headers: Record<string, string> = {
+        ...getAuthHeaders(),
+        'Content-Type': 'application/json',
+      }
+      if (expectedRevisionId) {
+        headers['X-Expected-Revision-Id'] = expectedRevisionId
+      }
       const res = await fetch(`${baseUrl}/api/admin/landing${path}`, {
         method,
-        headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(body),
       })
       const data = (await res.json().catch(() => ({}))) as T
       if (res.ok && (data.status === undefined || data.status === 'success')) {
         return data
+      }
+      if (res.status === 409 && (data.code === 'STALE_REVISION' || data.status === 'conflict')) {
+        setPublishConfirmOpen(false)
+        setConflictState({
+          open: true,
+          latestRevisionNumber: data.latestRevisionNumber ?? null,
+          currentRevisionId: data.currentRevisionId ?? null,
+        })
+        notify(
+          'error',
+          extractApiErrorMessage(
+            data,
+            tx(
+              'Editor Anda sudah tertinggal karena admin lain telah menyimpan perubahan baru.',
+              'Your editor is out of date because another administrator saved newer changes.',
+            ),
+          ),
+        )
+        return null
       }
       if (Array.isArray(data.issues) && data.issues.length > 0) {
         setValidationIssues(data.issues)
@@ -259,11 +351,17 @@ export function TestimonialsCmsPage() {
 
     const data = await runLandingMutation<{
       status?: string
-      revision?: { content?: LandingContentMutation }
+      currentRevisionId?: string | null
+      revision?: { id?: string; revisionNumber?: number; content?: LandingContentMutation }
       issues?: CmsValidationIssue[]
     }>('/draft', 'PUT', payload, tx('Gagal menyimpan draft testimoni', 'Could not save the draft'))
 
     if (!data) return
+    const nextRevisionId = data.currentRevisionId ?? data.revision?.id
+    if (nextRevisionId !== undefined) setExpectedRevisionId(nextRevisionId)
+    if (typeof data.revision?.revisionNumber === 'number' && Number.isFinite(data.revision.revisionNumber)) {
+      setCurrentRevisionNumber(data.revision.revisionNumber)
+    }
     await markReviewsShown()
     const saved = normalizeLandingContentMutation(data.revision?.content ?? payload)
     history.markSaved(saved)
@@ -289,12 +387,21 @@ export function TestimonialsCmsPage() {
 
     const data = await runLandingMutation<{
       status?: string
+      revisionId?: string
+      revisionNumber?: number
+      currentRevisionId?: string | null
+      publishedRevisionId?: string | null
       content?: LandingContentMutation
       issues?: CmsValidationIssue[]
     }>('/publish', 'POST', payload, tx('Gagal menerbitkan testimoni', 'Could not publish testimonials'))
 
     setPublishConfirmOpen(false)
     if (!data) return
+    const nextRevisionId = data.currentRevisionId ?? data.publishedRevisionId ?? data.revisionId
+    if (nextRevisionId !== undefined) setExpectedRevisionId(nextRevisionId)
+    if (typeof data.revisionNumber === 'number' && Number.isFinite(data.revisionNumber)) {
+      setCurrentRevisionNumber(data.revisionNumber)
+    }
     await markReviewsShown()
     const published = normalizeLandingContentMutation(data.content ?? payload)
     history.markSaved(published)
@@ -350,7 +457,11 @@ export function TestimonialsCmsPage() {
   }
 
   const publishSummaryItems = useMemo(() => {
-    const summary = [
+    const summary: string[] = []
+    if (currentRevisionNumber !== null) {
+      summary.push(tx(`Revisi target: Revisi #${currentRevisionNumber}`, `Target revision: Revision #${currentRevisionNumber}`))
+    }
+    summary.push(
       tx(
         `Total testimoni tersimpan: ${clientStoriesSection.items.length}`,
         `Total testimonials: ${clientStoriesSection.items.length}`,
@@ -359,14 +470,20 @@ export function TestimonialsCmsPage() {
         `Tayang di beranda: ${activeHomepageDisplayCount} dari ${visibleItemsCount} testimoni aktif`,
         `Shown on homepage: ${activeHomepageDisplayCount} of ${visibleItemsCount} visible testimonials`,
       ),
-    ]
+    )
     if (isClientStoriesDirty) {
       summary.push(tx('Section Testimoni Klien memiliki perubahan baru', 'Client Testimonials section has new changes'))
     } else if (hasActiveDraft) {
       summary.push(tx('Draf tersimpan siap diterbitkan ke publik', 'Saved draft ready to publish'))
     }
     return summary
-  }, [activeHomepageDisplayCount, clientStoriesSection.items.length, hasActiveDraft, isClientStoriesDirty, tx, visibleItemsCount])
+  }, [activeHomepageDisplayCount, clientStoriesSection.items.length, currentRevisionNumber, hasActiveDraft, isClientStoriesDirty, tx, visibleItemsCount])
+
+  const previewTargetLabel = history.isDirty
+    ? tx('Pratinjau Draf (Belum Disimpan)', 'Unsaved Draft Preview')
+    : hasActiveDraft
+      ? tx('Pratinjau Draf Tersimpan', 'Saved Draft Preview')
+      : tx('Pratinjau Versi Tayang', 'Published Version Preview')
 
   return (
     <div ref={editorRootRef}>
@@ -390,9 +507,11 @@ export function TestimonialsCmsPage() {
         onLocaleModeChange={setLocaleMode}
         onSaveDraft={() => void handleSaveDraft()}
         onPublish={handleRequestPublish}
-        isMutating={isMutating || isLoading}
+        isMutating={isMutating}
+        isLoading={isLoading}
         saveDraftLabel={tx('Simpan Draft', 'Save draft')}
         publishLabel={tx('Terbitkan ke Homepage', 'Publish to homepage')}
+        previewTitle={previewTargetLabel}
         validationIssues={validationIssues}
         onJumpToIssue={jumpToIssue}
         statusBanner={statusBanner}
@@ -405,6 +524,7 @@ export function TestimonialsCmsPage() {
             previewLocale={previewLocale}
             onPreviewLocaleChange={setPreviewLocale}
             activeSectionKey="clientStories"
+            previewTargetLabel={previewTargetLabel}
           >
             <LandingContentProvider content={deferredDraft} localeOverride={previewLocale}>
               <div data-preview-section="clientStories">
@@ -800,6 +920,15 @@ export function TestimonialsCmsPage() {
         cancelLabel={tx('Tetap di Editor', 'Stay in Editor')}
         tone="warning"
         onConfirm={unsavedGuard.confirmNavigation}
+      />
+
+      <CmsConflictDialog
+        open={conflictState.open}
+        onOpenChange={(open) => setConflictState((prev) => ({ ...prev, open }))}
+        latestRevisionNumber={conflictState.latestRevisionNumber}
+        localDraft={draft}
+        reloading={isReloadingLatest}
+        onReloadLatest={handleReloadLatest}
       />
     </div>
   )

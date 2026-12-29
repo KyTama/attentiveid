@@ -1,4 +1,4 @@
-import { BOOKING_URL } from '@attentiveid/shared'
+import { BOOKING_URL, getMediaFallback, resolveCmsMediaUrl } from '@attentiveid/shared'
 import { motion } from 'framer-motion'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
@@ -66,14 +66,13 @@ export function ClosingInvitation() {
       <div className="relative mx-auto max-w-7xl overflow-hidden rounded-3xl bg-secondary px-7 py-14 text-white sm:px-12 sm:py-20 lg:px-16 shadow-lg">
         {(() => {
           const sectionMedia = managed?.section.media
-          const closingImageSrc = sectionMedia?.reference
-            ? (sectionMedia.reference.startsWith('/') ? sectionMedia.reference : `/${sectionMedia.reference}`)
-            : '/images/figma/closing-landscape.webp'
+          const fallbackMedia = getMediaFallback('closing')
+          const closingImageSrc = resolveCmsMediaUrl(sectionMedia?.reference) ?? fallbackMedia.src
           const closingImageAlt = (sectionMedia?.alt && managed?.locale && sectionMedia.alt[managed.locale])
             ? sectionMedia.alt[managed.locale]
             : ''
-          const closingImageWidth = sectionMedia?.width ?? 680
-          const closingImageHeight = sectionMedia?.height ?? 614
+          const closingImageWidth = sectionMedia?.width ?? fallbackMedia.width
+          const closingImageHeight = sectionMedia?.height ?? fallbackMedia.height
 
           return (
             <img

@@ -10,6 +10,8 @@ import {
   History,
   Info,
   Loader2,
+  PanelRightClose,
+  PanelRightOpen,
   Redo2,
   Save,
   Send,
@@ -58,6 +60,7 @@ export interface CmsEditorShellProps {
   onSaveDraft: () => void | Promise<void>
   onPublish: () => void | Promise<void>
   isMutating?: boolean
+  isLoading?: boolean
   saveDraftLabel?: string
   publishLabel?: string
   validationIssues?: readonly CmsValidationIssue[]
@@ -89,6 +92,7 @@ export function CmsEditorShell({
   onSaveDraft,
   onPublish,
   isMutating = false,
+  isLoading = false,
   saveDraftLabel,
   publishLabel,
   validationIssues,
@@ -102,24 +106,54 @@ export function CmsEditorShell({
   const { tx } = useTx()
   const prefersReducedMotion = useReducedMotion()
   const [previewSheetOpen, setPreviewSheetOpen] = useState(false)
+  const [desktopPreviewCollapsed, setDesktopPreviewCollapsed] = useState(false)
 
-  const statusBadge = isDirty
+  const hasValidationErrors = Boolean(validationIssues && validationIssues.length > 0)
+  const actionsDisabled = isMutating || isLoading
+
+  const statusBadge = isMutating
     ? {
-        label: tx('Belum disimpan', 'Unsaved'),
+        label: tx('Menyimpan...', 'Saving...'),
         className:
-          'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-300',
+          'border-sky-300 bg-sky-50 text-sky-800 dark:border-sky-700 dark:bg-sky-950/60 dark:text-sky-300',
       }
-    : hasActiveDraft
+    : isLoading
       ? {
-          label: tx('Draf tersimpan', 'Saved draft'),
+          label: tx('Memuat...', 'Loading...'),
           className:
-            'border-sky-300 bg-sky-50 text-sky-800 dark:border-sky-700 dark:bg-sky-950/60 dark:text-sky-300',
+            'border-slate-300 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300',
         }
-      : {
-          label: tx('Tayang', 'Published'),
+      : hasValidationErrors
+      ? {
+          label: tx('Validasi gagal', 'Validation failed'),
           className:
-            'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300',
+            'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-700 dark:bg-rose-950/60 dark:text-rose-300',
         }
+      : isDirty
+        ? {
+            label: tx('Perubahan belum disimpan', 'Unsaved changes'),
+            className:
+              'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-300',
+          }
+        : hasActiveDraft
+          ? {
+              label: tx('Draf tersimpan (berbeda dari Tayang)', 'Saved draft (differs from Live)'),
+              className:
+                'border-sky-300 bg-sky-50 text-sky-800 dark:border-sky-700 dark:bg-sky-950/60 dark:text-sky-300',
+            }
+          : {
+              label: tx('Tayang', 'Published'),
+              className:
+                'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300',
+            }
+
+  const resolvedPreviewTitle =
+    previewTitle ??
+    (isDirty
+      ? tx('Pratinjau Draf (Belum Disimpan)', 'Unsaved Draft Preview')
+      : hasActiveDraft
+        ? tx('Pratinjau Draf Tersimpan', 'Saved Draft Preview')
+        : tx('Pratinjau Versi Tayang', 'Published Version Preview'))
 
   const localeOptions: ReadonlyArray<{ id: CmsLocaleMode; label: string }> = [
     { id: 'id', label: 'ID' },
@@ -164,7 +198,7 @@ export function CmsEditorShell({
                 variant="ghost"
                 size="sm"
                 className="h-8 gap-1 px-2 text-xs tabular-nums"
-                disabled={!canUndo || isMutating}
+                disabled={!canUndo || actionsDisabled}
                 onClick={onUndo}
                 aria-label={tx('Urungkan perubahan (Undo)', 'Undo change')}
                 title={tx('Urungkan (Cmd/Ctrl+Z)', 'Undo (Cmd/Ctrl+Z)')}
@@ -179,7 +213,7 @@ export function CmsEditorShell({
                 variant="ghost"
                 size="sm"
                 className="h-8 gap-1 px-2 text-xs tabular-nums"
-                disabled={!canRedo || isMutating}
+                disabled={!canRedo || actionsDisabled}
                 onClick={onRedo}
                 aria-label={tx('Ulangi perubahan (Redo)', 'Redo change')}
                 title={tx('Ulangi (Cmd/Ctrl+Shift+Z)', 'Redo (Cmd/Ctrl+Shift+Z)')}
@@ -197,7 +231,7 @@ export function CmsEditorShell({
                 variant="outline"
                 size="sm"
                 className="h-9 gap-1.5"
-                disabled={isMutating}
+                disabled={actionsDisabled}
                 onClick={onOpenHistory}
               >
                 <History className="size-4" strokeWidth={1.75} aria-hidden="true" />
@@ -254,7 +288,30 @@ export function CmsEditorShell({
               onClick={() => setPreviewSheetOpen(true)}
             >
               <Eye className="size-4" strokeWidth={1.75} aria-hidden="true" />
-              <span>{previewTitle ?? tx('Pratinjau Live', 'Live Preview')}</span>
+              <span>{resolvedPreviewTitle}</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-pressed={!desktopPreviewCollapsed}
+              className={cn(
+                'hidden h-9 gap-1.5',
+                sidebar ? '@[74rem]/shell:inline-flex' : '@[58rem]/shell:inline-flex',
+              )}
+              onClick={() => setDesktopPreviewCollapsed((prev) => !prev)}
+            >
+              {desktopPreviewCollapsed ? (
+                <PanelRightOpen className="size-4" strokeWidth={1.75} aria-hidden="true" />
+              ) : (
+                <PanelRightClose className="size-4" strokeWidth={1.75} aria-hidden="true" />
+              )}
+              <span>
+                {desktopPreviewCollapsed
+                  ? tx('Tampilkan Pratinjau', 'Show Preview')
+                  : tx('Sembunyikan Pratinjau', 'Hide Preview')}
+              </span>
             </Button>
 
             <Button
@@ -262,7 +319,7 @@ export function CmsEditorShell({
               variant="outline"
               size="sm"
               className="h-9 gap-1.5"
-              disabled={isMutating}
+              disabled={actionsDisabled}
               onClick={onSaveDraft}
             >
               {isMutating ? (
@@ -277,7 +334,7 @@ export function CmsEditorShell({
               type="button"
               size="sm"
               className="h-9 gap-1.5 bg-navy-700 text-white hover:bg-navy-800 dark:bg-gold-500 dark:text-navy-950 dark:hover:bg-gold-400"
-              disabled={isMutating}
+              disabled={actionsDisabled}
               onClick={onPublish}
             >
               {isMutating ? (
@@ -371,16 +428,18 @@ export function CmsEditorShell({
 
           <main className="@container/editor w-full min-w-0 flex-1 space-y-5">{children}</main>
 
-          <aside
-            className={cn(
-              'hidden',
-              sidebar
-                ? '@[74rem]/shell:sticky @[74rem]/shell:top-20 @[74rem]/shell:block @[74rem]/shell:w-[380px] @[74rem]/shell:shrink-0 @[86rem]/shell:w-[440px] @[96rem]/shell:w-[520px]'
-                : '@[58rem]/shell:sticky @[58rem]/shell:top-20 @[58rem]/shell:block @[58rem]/shell:w-[380px] @[58rem]/shell:shrink-0 @[74rem]/shell:w-[440px] @[90rem]/shell:w-[520px]',
-            )}
-          >
-            {preview}
-          </aside>
+          {!desktopPreviewCollapsed && (
+            <aside
+              className={cn(
+                'hidden',
+                sidebar
+                  ? '@[74rem]/shell:sticky @[74rem]/shell:top-20 @[74rem]/shell:block @[74rem]/shell:w-[380px] @[74rem]/shell:shrink-0 @[86rem]/shell:w-[440px] @[96rem]/shell:w-[520px]'
+                  : '@[58rem]/shell:sticky @[58rem]/shell:top-20 @[58rem]/shell:block @[58rem]/shell:w-[380px] @[58rem]/shell:shrink-0 @[74rem]/shell:w-[440px] @[90rem]/shell:w-[520px]',
+              )}
+            >
+              {preview}
+            </aside>
+          )}
         </div>
       </div>
 
@@ -390,7 +449,7 @@ export function CmsEditorShell({
           className="flex w-full flex-col gap-4 overflow-y-auto sm:max-w-2xl"
         >
           <SheetHeader className="text-left">
-            <SheetTitle>{previewTitle ?? tx('Pratinjau Live', 'Live Preview')}</SheetTitle>
+            <SheetTitle>{resolvedPreviewTitle}</SheetTitle>
             <SheetDescription>
               {tx(
                 'Tinjau perubahan konten secara langsung pada mode Desktop atau Mobile.',

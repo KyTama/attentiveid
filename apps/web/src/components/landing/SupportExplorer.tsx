@@ -9,7 +9,7 @@ import {
   useLandingSection,
 } from '@/features/content/landing-content-context'
 import { careAreaServiceLink } from '@/features/our-services/links'
-import type { IntakeConcernId } from '@attentiveid/shared'
+import { getMediaFallback, resolveCmsMediaUrl, type IntakeConcernId } from '@attentiveid/shared'
 
 const topicToIntakeConcern: Record<string, IntakeConcernId> = {
   adult: 'anxiety_mood',
@@ -154,11 +154,10 @@ export function SupportExplorer() {
                 </div>
                 <div className="relative aspect-4/3 w-full sm:aspect-auto sm:w-[48%] overflow-hidden bg-secondary/5">
                   {(() => {
-                    const cardImageSrc = topic.media?.reference
-                      ? (topic.media.reference.startsWith('/') ? topic.media.reference : `/${topic.media.reference}`)
-                      : `/images/figma/support-${assetNumber}.webp`
-                    const cardImageWidth = topic.media?.width ?? 600
-                    const cardImageHeight = topic.media?.height ?? 400
+                    const fallbackMedia = getMediaFallback('support', assetNumber - 1)
+                    const cardImageSrc = resolveCmsMediaUrl(topic.media?.reference) ?? fallbackMedia.src
+                    const cardImageWidth = topic.media?.width ?? fallbackMedia.width
+                    const cardImageHeight = topic.media?.height ?? fallbackMedia.height
 
                     return (
                       <img

@@ -90,6 +90,51 @@ describe('custom accounts on the real routes', () => {
     expect(authorizeCustom('POST', '/api/admin/landing/upload-highlight-media', {}, { landing: 'R' })).toBeNull()
     expect(authorizeCustom('POST', '/api/admin/landing/upload-highlight-media', {}, { landing: 'RU' })).not.toBeNull()
   })
+
+  it('enforces the full landing/history/media custom-role RBAC matrix on the real createApp', async () => {
+    const uploadStatus = async (app: ReturnType<typeof appFor>, user: UserDto, path: string) => {
+      const fd = new FormData()
+      fd.append('file', new File([new Uint8Array([0x52, 0x49, 0x46, 0x46])], 'file.webp', { type: 'image/webp' }))
+      return (await app.handle(new Request(`http://localhost${path}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${tokenService.issueAccessToken(user).accessToken}` },
+        body: fd,
+      }))).status
+    }
+
+    const testiOnly = account('custom', { testimonials: 'RU' })
+    const testiApp = appFor(testiOnly)
+    // Allowed to read/write landing endpoints (handler enforces withinGrant)
+    expect(await statusOf(testiApp, testiOnly, 'GET', '/api/admin/landing')).not.toBe(403)
+    expect(await statusOf(testiApp, testiOnly, 'PUT', '/api/admin/landing/draft')).not.toBe(403)
+    expect(await statusOf(testiApp, testiOnly, 'POST', '/api/admin/landing/publish')).not.toBe(403)
+    expect(await statusOf(testiApp, testiOnly, 'POST', '/api/admin/landing/preview')).not.toBe(403)
+    expect(await uploadStatus(testiApp, testiOnly, '/api/admin/landing/upload-image')).not.toBe(403)
+    // Denied on history, restore, schedule, and highlight-media upload
+    expect(await statusOf(testiApp, testiOnly, 'GET', '/api/admin/landing/history')).toBe(403)
+    expect(await statusOf(testiApp, testiOnly, 'GET', '/api/admin/landing/history/:id')).toBe(403)
+    expect(await statusOf(testiApp, testiOnly, 'POST', '/api/admin/landing/history/:id/restore')).toBe(403)
+    expect(await statusOf(testiApp, testiOnly, 'POST', '/api/admin/landing/history/:id/restore-highlight')).toBe(403)
+    expect(await statusOf(testiApp, testiOnly, 'POST', '/api/admin/landing/schedule')).toBe(403)
+    expect(await statusOf(testiApp, testiOnly, 'DELETE', '/api/admin/landing/schedule/:id')).toBe(403)
+    expect(await uploadStatus(testiApp, testiOnly, '/api/admin/landing/upload-highlight-media')).toBe(403)
+
+    const landingReadOnly = account('custom', { landing: 'R' })
+    const readApp = appFor(landingReadOnly)
+    expect(await statusOf(readApp, landingReadOnly, 'GET', '/api/admin/landing')).not.toBe(403)
+    expect(await statusOf(readApp, landingReadOnly, 'GET', '/api/admin/landing/history')).not.toBe(403)
+    expect(await statusOf(readApp, landingReadOnly, 'GET', '/api/admin/landing/history/:id')).not.toBe(403)
+    // Denied on all mutations
+    expect(await statusOf(readApp, landingReadOnly, 'PUT', '/api/admin/landing/draft')).toBe(403)
+    expect(await statusOf(readApp, landingReadOnly, 'POST', '/api/admin/landing/publish')).toBe(403)
+    expect(await statusOf(readApp, landingReadOnly, 'POST', '/api/admin/landing/preview')).toBe(403)
+    expect(await statusOf(readApp, landingReadOnly, 'POST', '/api/admin/landing/history/:id/restore')).toBe(403)
+    expect(await statusOf(readApp, landingReadOnly, 'POST', '/api/admin/landing/history/:id/restore-highlight')).toBe(403)
+    expect(await statusOf(readApp, landingReadOnly, 'POST', '/api/admin/landing/schedule')).toBe(403)
+    expect(await statusOf(readApp, landingReadOnly, 'DELETE', '/api/admin/landing/schedule/:id')).toBe(403)
+    expect(await uploadStatus(readApp, landingReadOnly, '/api/admin/landing/upload-image')).toBe(403)
+    expect(await uploadStatus(readApp, landingReadOnly, '/api/admin/landing/upload-highlight-media')).toBe(403)
+  })
 })
 
 describe('the guard', () => {

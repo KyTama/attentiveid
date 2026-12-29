@@ -1,4 +1,5 @@
 export * from './content'
+export * from './media'
 export * from './intake'
 export * from './free-session'
 export * from './free-session-plan'

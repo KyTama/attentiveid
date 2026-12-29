@@ -311,7 +311,7 @@ describe('landing history routes (/api/admin/landing/history)', () => {
       new Request(`http://localhost/api/admin/landing/history/${REV_MISSING_ID}/restore`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: 'draft' }),
+        body: JSON.stringify({ mode: 'draft', expectedRevisionId: REV_PUBLISHED_ID }),
       })
     )
     expect(notFoundRes.status).toBe(404)
@@ -320,7 +320,7 @@ describe('landing history routes (/api/admin/landing/history)', () => {
       new Request(`http://localhost/api/admin/landing/history/${REV_DRAFT_ID}/restore`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: 'draft' }),
+        body: JSON.stringify({ mode: 'draft', expectedRevisionId: REV_DRAFT_ID }),
       })
     )
     expect(draftRestoreRes.status).toBe(200)
@@ -329,7 +329,7 @@ describe('landing history routes (/api/admin/landing/history)', () => {
       new Request(`http://localhost/api/admin/landing/history/${REV_PUBLISHED_ID}/restore`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: 'section_draft', sectionKey: 'ourLocations' }),
+        body: JSON.stringify({ mode: 'section_draft', sectionKey: 'ourLocations', expectedRevisionId: REV_DRAFT_ID }),
       })
     )
     expect(sectionRestoreRes.status).toBe(200)
@@ -338,15 +338,15 @@ describe('landing history routes (/api/admin/landing/history)', () => {
       new Request(`http://localhost/api/admin/landing/history/${REV_PUBLISHED_ID}/restore`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: 'publish' }),
+        body: JSON.stringify({ mode: 'publish', expectedRevisionId: REV_PUBLISHED_ID }),
       })
     )
     expect(publishRestoreRes.status).toBe(200)
 
     expect(calls.restoreArgs).toEqual([
-      { revisionId: REV_DRAFT_ID, input: { mode: 'draft' } },
-      { revisionId: REV_PUBLISHED_ID, input: { mode: 'section_draft', sectionKey: 'ourLocations' } },
-      { revisionId: REV_PUBLISHED_ID, input: { mode: 'publish' } },
+      { revisionId: REV_DRAFT_ID, input: { mode: 'draft', expectedRevisionId: REV_DRAFT_ID } },
+      { revisionId: REV_PUBLISHED_ID, input: { mode: 'section_draft', sectionKey: 'ourLocations', expectedRevisionId: REV_DRAFT_ID } },
+      { revisionId: REV_PUBLISHED_ID, input: { mode: 'publish', expectedRevisionId: REV_PUBLISHED_ID } },
     ])
 
     const conflictHarness = createTestHarness({
@@ -360,7 +360,7 @@ describe('landing history routes (/api/admin/landing/history)', () => {
       new Request(`http://localhost/api/admin/landing/history/${REV_PUBLISHED_ID}/restore`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: 'draft' }),
+        body: JSON.stringify({ mode: 'draft', expectedRevisionId: REV_PUBLISHED_ID }),
       })
     )
     expect(conflictRes.status).toBe(409)
@@ -399,5 +399,168 @@ describe('landing history routes (/api/admin/landing/history)', () => {
     )
     expect(cancelRes.status).toBe(200)
     expect(calls.canceledIds).toEqual([SCHEDULE_ID])
+  })
+
+  it('rejects testimonials-only custom user, missing expectedRevisionId, and maps StaleLandingRevisionError on restore', async () => {
+    const { StaleLandingRevisionError } = await import('../services/content-transitions')
+    const customTestimonialsUser: UserDto = {
+      ...adminUser,
+      id: 'user-custom-testimonials',
+      role: 'custom',
+      permissions: { testimonials: 'RU' },
+    }
+    usersDb.set(customTestimonialsUser.id, customTestimonialsUser)
+    try {
+      const { app } = createTestHarness({
+        restore: async () => {
+          throw new StaleLandingRevisionError({
+            currentRevisionId: REV_DRAFT_ID,
+            activeDraftRevisionId: REV_DRAFT_ID,
+            publishedRevisionId: REV_PUBLISHED_ID,
+            latestRevisionNumber: 3,
+          })
+        },
+      })
+
+      const { accessToken: customToken } = tokenService.issueAccessToken(customTestimonialsUser)
+      const customRestoreRes = await app.handle(
+        new Request(`http://localhost/api/admin/landing/history/${REV_PUBLISHED_ID}/restore`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${customToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'draft', expectedRevisionId: REV_PUBLISHED_ID }),
+        })
+      )
+      expect(customRestoreRes.status).toBe(403)
+
+      const { accessToken: adminToken } = tokenService.issueAccessToken(adminUser)
+      const missingRevRes = await app.handle(
+        new Request(`http://localhost/api/admin/landing/history/${REV_PUBLISHED_ID}/restore`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'draft' }),
+        })
+      )
+      expect(missingRevRes.status).toBe(400)
+      expect((await missingRevRes.json()).code).toBe('MISSING_EXPECTED_REVISION')
+
+      const staleRes = await app.handle(
+        new Request(`http://localhost/api/admin/landing/history/${REV_PUBLISHED_ID}/restore`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'draft', expectedRevisionId: REV_PUBLISHED_ID }),
+        })
+      )
+      expect(staleRes.status).toBe(409)
+      expect(await staleRes.json()).toMatchObject({
+        status: 'conflict',
+        code: 'STALE_REVISION',
+        currentRevisionId: REV_DRAFT_ID,
+        activeDraftRevisionId: REV_DRAFT_ID,
+        publishedRevisionId: REV_PUBLISHED_ID,
+        latestRevisionNumber: 3,
+      })
+
+      // Also verify X-Expected-Revision-Id header works on POST /restore
+      const headerApp = createTestHarness()
+      const headerRestoreRes = await headerApp.app.handle(
+        new Request(`http://localhost/api/admin/landing/history/${REV_PUBLISHED_ID}/restore`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${adminToken}`,
+            'Content-Type': 'application/json',
+            'X-Expected-Revision-Id': REV_PUBLISHED_ID,
+          },
+          body: JSON.stringify({ mode: 'draft' }),
+        })
+      )
+      expect(headerRestoreRes.status).toBe(200)
+      expect(headerApp.calls.restoreArgs).toEqual([
+        { revisionId: REV_PUBLISHED_ID, input: { mode: 'draft', expectedRevisionId: REV_PUBLISHED_ID } },
+      ])
+    } finally {
+      usersDb.delete(customTestimonialsUser.id)
+    }
+  })
+
+  it('enforces complete RBAC across history, restore, restore-highlight, and schedule routes for testimonials:U, landing:R, psychologist, and unauthenticated', async () => {
+    const customTestimonialsOnly: UserDto = {
+      ...adminUser,
+      id: 'user-custom-testi-history',
+      role: 'custom',
+      permissions: { testimonials: 'RU' },
+    }
+    const customLandingReadOnly: UserDto = {
+      ...adminUser,
+      id: 'user-custom-landing-read-history',
+      role: 'custom',
+      permissions: { landing: 'R' },
+    }
+    usersDb.set(customTestimonialsOnly.id, customTestimonialsOnly)
+    usersDb.set(customLandingReadOnly.id, customLandingReadOnly)
+
+    try {
+      const { app } = createTestHarness()
+      const testiToken = tokenService.issueAccessToken(customTestimonialsOnly).accessToken
+      const landingReadToken = tokenService.issueAccessToken(customLandingReadOnly).accessToken
+      const psychToken = tokenService.issueAccessToken(psychologistUser).accessToken
+
+      // testimonials:U ONLY gets 403 on ALL history/restore/schedule endpoints
+      const testiCases = [
+        ['GET', '/api/admin/landing/history', undefined],
+        ['GET', `/api/admin/landing/history/${REV_PUBLISHED_ID}`, undefined],
+        ['POST', `/api/admin/landing/history/${REV_PUBLISHED_ID}/restore`, JSON.stringify({ mode: 'draft', expectedRevisionId: REV_PUBLISHED_ID })],
+        ['POST', `/api/admin/landing/history/${REV_PUBLISHED_ID}/restore-highlight`, undefined],
+        ['POST', '/api/admin/landing/schedule', JSON.stringify({ publishAt: '2026-10-02T00:00:00.000Z', revisionId: REV_PUBLISHED_ID })],
+        ['DELETE', `/api/admin/landing/schedule/${SCHEDULE_ID}`, undefined],
+      ] as const
+
+      for (const [method, path, body] of testiCases) {
+        const res = await app.handle(new Request(`http://localhost${path}`, {
+          method,
+          headers: {
+            Authorization: `Bearer ${testiToken}`,
+            ...(body ? { 'Content-Type': 'application/json' } : {}),
+          },
+          body,
+        }))
+        expect(res.status).toBe(403)
+      }
+
+      // landing:R ONLY can GET /history and GET /history/:id (200), gets 403 on all mutations
+      expect((await app.handle(new Request('http://localhost/api/admin/landing/history', {
+        headers: { Authorization: `Bearer ${landingReadToken}` },
+      }))).status).toBe(200)
+      expect((await app.handle(new Request(`http://localhost/api/admin/landing/history/${REV_PUBLISHED_ID}`, {
+        headers: { Authorization: `Bearer ${landingReadToken}` },
+      }))).status).toBe(200)
+
+      for (const [method, path, body] of testiCases.slice(2)) {
+        const res = await app.handle(new Request(`http://localhost${path}`, {
+          method,
+          headers: {
+            Authorization: `Bearer ${landingReadToken}`,
+            ...(body ? { 'Content-Type': 'application/json' } : {}),
+          },
+          body,
+        }))
+        expect(res.status).toBe(403)
+      }
+
+      // Psychologist (403) and unauthenticated (401) across all 6 endpoints
+      for (const [method, path, body] of testiCases) {
+        expect((await app.handle(new Request(`http://localhost${path}`, { method }))).status).toBe(401)
+        expect((await app.handle(new Request(`http://localhost${path}`, {
+          method,
+          headers: {
+            Authorization: `Bearer ${psychToken}`,
+            ...(body ? { 'Content-Type': 'application/json' } : {}),
+          },
+          body,
+        }))).status).toBe(403)
+      }
+    } finally {
+      usersDb.delete(customTestimonialsOnly.id)
+      usersDb.delete(customLandingReadOnly.id)
+    }
   })
 })

@@ -1,7 +1,23 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { motion, useReducedMotion } from 'framer-motion'
-import { Eye, EyeOff, Plus, Trash2 } from 'lucide-react'
 import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Copy,
+  Eye,
+  EyeOff,
+  Info,
+  Loader2,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Trash2,
+} from 'lucide-react'
+import {
+  BOOKING_URL,
   HERO_SLIDES_MAX,
   LANDING_REPEATER_BOUNDS,
   generateSafeCmsId,
@@ -19,6 +35,7 @@ import {
   CmsConfirmDialog,
   MediaPickerField,
   RepeaterList,
+  reindexPositions,
   type CmsLocaleMode,
   type ValidationIssueLookup,
 } from '@/components/cms'
@@ -26,20 +43,56 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { getActiveAuthHeaders } from '@/features/auth/auth-context'
+import {
+  getDefaultDetailIcon,
+  getDefaultPillIcon,
+} from '@/features/content/hero-slide-icons'
 import {
   HERO_SLIDE_LAYOUT_LABELS,
   buildMergedHeroSlideItems,
-  getDefaultHeroSlideItems,
   heroDesignName,
+  isBuiltInHeroSlide,
   newHeroSlide,
+  reorderHeroSlideItems,
 } from '@/features/content/hero-slides'
 import { useTx } from '@/features/i18n/use-tx'
 import { INTERACTIVE_SPRING } from '@/lib/motion'
 import { cn } from '@/lib/utils'
 import { HeroSlideElementsEditor } from '../HeroSlideElementsEditor'
+import { HeroSlideIconPicker } from '../HeroSlideIconPicker'
 import { CmsUrlField, asFieldError } from './SectionToolbar'
 
-const DEFAULT_HERO_SLIDE_COUNT = getDefaultHeroSlideItems().length
+const SESSION_MILESTONE_PRESETS = ['3.000+', '3.500+', '4.000+', '5.000+'] as const
+
+function createOfficialTrustMetrics() {
+  return [
+    {
+      id: 'sessions-delivered',
+      position: 0,
+      title: { id: 'Sesi terlaksana', en: 'Sessions delivered' },
+      description: { id: '3.000+', en: '3,000+' },
+    },
+    {
+      id: 'psychologist-count',
+      position: 1,
+      title: { id: 'Psikolog', en: 'Psychologists' },
+      description: { id: '18', en: '18' },
+    },
+    {
+      id: 'google-rating',
+      position: 2,
+      title: { id: 'Rating Google', en: 'Google rating' },
+      description: { id: '5,0', en: '5.0' },
+    },
+    {
+      id: 'google-reviews',
+      position: 3,
+      title: { id: 'Ulasan Google', en: 'Google reviews' },
+      description: { id: '53', en: '53' },
+    },
+  ]
+}
 
 function createDefaultHeroCampaigns(): HeroCampaigns {
   return {
@@ -63,7 +116,7 @@ function createDefaultHeroCampaigns(): HeroCampaigns {
           en: 'Claim a private 1-on-1 session at no cost to begin your journey.',
         },
         cta: { id: 'Klaim Sesi Gratis', en: 'Claim Free Session' },
-        url: 'https://free-session.attentiveid.com',
+        url: '/free-session',
       },
       {
         id: 'card-booking',
@@ -77,7 +130,7 @@ function createDefaultHeroCampaigns(): HeroCampaigns {
           en: 'Select your psychologist and choose an online or in-person slot.',
         },
         cta: { id: 'Reservasi Jadwal', en: 'Book a Session' },
-        url: 'https://booking.attentiveid.com/',
+        url: BOOKING_URL,
       },
     ],
   }
@@ -100,6 +153,7 @@ export interface HeroSectionEditorProps {
       slug?: string
       altId?: string
       altEn?: string
+      allowVideo?: boolean
     },
   ) => Promise<LandingMedia>
   onNotify?: (tone: 'success' | 'error' | 'info', message: string) => void
@@ -129,6 +183,12 @@ export function HeroSectionEditor({
   const prefersReducedMotion = useReducedMotion()
   const [newSlideLayout, setNewSlideLayout] = useState<HeroSlideLayout>('practice')
   const [pendingDeleteSlideIndex, setPendingDeleteSlideIndex] = useState<number | null>(null)
+  const [isSyncingPsychologists, setIsSyncingPsychologists] = useState(false)
+  const [metricsFeedback, setMetricsFeedback] = useState<{
+    tone: 'success' | 'error'
+    text: string
+  } | null>(null)
+  const [resetMetricsConfirmOpen, setResetMetricsConfirmOpen] = useState(false)
 
   const slides = buildMergedHeroSlideItems(section)
   const safeSlideIndex = Math.min(Math.max(activeSlideIndex, 0), slides.length - 1)
@@ -212,12 +272,91 @@ export function HeroSectionEditor({
     )
   }
 
+  const syncHeroBaseFromSlideZero = (nextHero: HeroSection, first: HeroSlideItem): HeroSection => {
+    const synced: HeroSection = {
+      ...nextHero,
+      headline: first.headline,
+      description: first.description,
+      primaryCta: first.primaryCta,
+      secondaryCta: first.secondaryCta,
+    }
+    if (first.primaryCtaUrl !== undefined) {
+      synced.primaryCtaUrl = first.primaryCtaUrl
+    }
+    if (first.secondaryCtaUrl !== undefined) {
+      synced.secondaryCtaUrl = first.secondaryCtaUrl
+    }
+    if (first.media) {
+      synced.media = first.media
+    } else {
+      delete synced.media
+    }
+    return synced
+  }
+
+  const moveHeroSlide = (index: number, delta: -1 | 1) => {
+    const toIndex = index + delta
+    if (toIndex < 0 || toIndex >= slides.length) return
+    onCommitChange((prev) => {
+      const merged = buildMergedHeroSlideItems(prev)
+      if (toIndex < 0 || toIndex >= merged.length) return prev
+      const reordered = reorderHeroSlideItems(merged, index, toIndex)
+      const nextHero: HeroSection = {
+        ...prev,
+        slideItems: reordered,
+      }
+      return reordered[0] ? syncHeroBaseFromSlideZero(nextHero, reordered[0]) : nextHero
+    })
+    if (safeSlideIndex === index) {
+      onSelectSlideIndex(toIndex)
+    } else if (index < safeSlideIndex && toIndex >= safeSlideIndex) {
+      onSelectSlideIndex(safeSlideIndex - 1)
+    } else if (index > safeSlideIndex && toIndex <= safeSlideIndex) {
+      onSelectSlideIndex(safeSlideIndex + 1)
+    }
+  }
+
+  const handleDuplicateSlide = () => {
+    if (slides.length >= HERO_SLIDES_MAX) return
+    const insertAt = safeSlideIndex + 1
+    onCommitChange((prev) => {
+      const merged = buildMergedHeroSlideItems(prev)
+      if (merged.length >= HERO_SLIDES_MAX) return prev
+      const source = merged[safeSlideIndex] ?? merged[0]
+      if (!source) return prev
+      const cloned: HeroSlideItem = {
+        ...structuredClone(source),
+        id: generateSafeCmsId('hero-slide'),
+        visible: false,
+      }
+      const nextSlides = [...merged]
+      nextSlides.splice(insertAt, 0, cloned)
+      return {
+        ...prev,
+        slideItems: nextSlides,
+      }
+    })
+    onSelectSlideIndex(insertAt)
+    onNotify?.(
+      'info',
+      tx(
+        'Slide berhasil diduplikasi dalam keadaan disembunyikan. Silakan tinjau sebelum ditampilkan di beranda.',
+        'Slide duplicated in hidden state. Review before showing live.',
+      ),
+    )
+  }
+
   const handleConfirmDeleteSlide = () => {
-    if (pendingDeleteSlideIndex === null || pendingDeleteSlideIndex < DEFAULT_HERO_SLIDE_COUNT) {
+    if (pendingDeleteSlideIndex === null) {
       setPendingDeleteSlideIndex(null)
       return
     }
     const targetIdx = pendingDeleteSlideIndex
+    const targetSlide = slides[targetIdx]
+    if (!targetSlide || isBuiltInHeroSlide(targetSlide)) {
+      setPendingDeleteSlideIndex(null)
+      return
+    }
     const remaining = slides.filter((_, idx) => idx !== targetIdx)
     if (!remaining.some((s) => s.visible !== false)) {
       setPendingDeleteSlideIndex(null)
@@ -226,13 +365,162 @@ export function HeroSectionEditor({
     }
     onCommitChange((prev) => {
       const merged = buildMergedHeroSlideItems(prev)
-      return {
+      const nextSlides = merged.filter((_, idx) => idx !== targetIdx)
+      const nextHero: HeroSection = {
         ...prev,
-        slideItems: merged.filter((_, idx) => idx !== targetIdx),
+        slideItems: nextSlides,
       }
+      return targetIdx === 0 && nextSlides[0]
+        ? syncHeroBaseFromSlideZero(nextHero, nextSlides[0])
+        : nextHero
     })
     onSelectSlideIndex(Math.max(0, targetIdx - 1))
     setPendingDeleteSlideIndex(null)
+  }
+
+  const handleSyncPsychologistCount = async () => {
+    if (isSyncingPsychologists) return
+    setIsSyncingPsychologists(true)
+    setMetricsFeedback(null)
+    const baseUrl =
+      import.meta.env.VITE_API_URL ||
+      (typeof window !== 'undefined' ? window.location.origin : '')
+    const headers = getActiveAuthHeaders()
+
+    try {
+      let activeCount: number | null = null
+      const res = await fetch(`${baseUrl}/api/admin/psychologists?status=active&limit=100`, {
+        headers,
+      })
+
+      if (res.ok) {
+        const json = (await res.json().catch(() => ({}))) as {
+          total?: number
+          psychologists?: Array<{ status?: string }>
+        }
+        if (Array.isArray(json.psychologists)) {
+          const activeItems = json.psychologists.filter(
+            (p) => p?.status === undefined || p.status === 'active',
+          )
+          const hasInactive = json.psychologists.some(
+            (p) => p?.status !== undefined && p.status !== 'active',
+          )
+          activeCount = hasInactive
+            ? activeItems.length
+            : typeof json.total === 'number'
+              ? json.total
+              : activeItems.length
+        } else if (typeof json.total === 'number') {
+          activeCount = json.total
+        }
+      } else if (res.status === 403) {
+        const statsRes = await fetch(`${baseUrl}/api/admin/overview/stats`, { headers })
+        if (statsRes.ok) {
+          const statsJson = (await statsRes.json().catch(() => ({}))) as {
+            data?: { psychologists?: { active?: number } }
+          }
+          if (typeof statsJson?.data?.psychologists?.active === 'number') {
+            activeCount = statsJson.data.psychologists.active
+          }
+        }
+      } else {
+        const errJson = (await res.json().catch(() => ({}))) as { message?: string }
+        throw new Error(
+          errJson.message ||
+            tx(
+              `Gagal menyinkronkan psikolog aktif (${res.status}).`,
+              `Failed to sync active psychologists (${res.status}).`,
+            ),
+        )
+      }
+
+      if (activeCount === null || !Number.isFinite(activeCount)) {
+        throw new Error(
+          tx(
+            'Data jumlah psikolog aktif tidak tersedia dari server.',
+            'Active psychologist count was not returned by the server.',
+          ),
+        )
+      }
+
+      const formattedCount = String(activeCount)
+      onCommitChange((prev) => {
+        const hasIdMatch = prev.items.some((item) => item.id === 'psychologist-count')
+        return {
+          ...prev,
+          items: prev.items.map((item, idx) => {
+            const isTarget = hasIdMatch
+              ? item.id === 'psychologist-count'
+              : idx === 1 || item.title.id.toLowerCase().includes('psikolog')
+            if (!isTarget) return item
+            return {
+              ...item,
+              description: { id: formattedCount, en: formattedCount },
+            }
+          }),
+        }
+      })
+
+      const successMsg = tx(
+        `Berhasil menyinkronkan jumlah psikolog aktif dari database: ${formattedCount} psikolog.`,
+        `Synced active psychologists from database: ${formattedCount} psychologists.`,
+      )
+      setMetricsFeedback({ tone: 'success', text: successMsg })
+      onNotify?.('success', successMsg)
+    } catch (err) {
+      const errorMsg =
+        err instanceof Error
+          ? err.message
+          : tx(
+              'Gagal menghubungi server untuk sinkronisasi jumlah psikolog.',
+              'Unable to contact server to sync psychologist count.',
+            )
+      setMetricsFeedback({ tone: 'error', text: errorMsg })
+      onNotify?.('error', errorMsg)
+    } finally {
+      setIsSyncingPsychologists(false)
+    }
+  }
+
+  const applySessionMilestonePreset = (milestone: string) => {
+    setMetricsFeedback(null)
+    onCommitChange((prev) => {
+      const hasIdMatch = prev.items.some((item) => item.id === 'sessions-delivered')
+      return {
+        ...prev,
+        items: prev.items.map((item, idx) => {
+          const isTarget = hasIdMatch
+            ? item.id === 'sessions-delivered'
+            : idx === 0 || item.title.id.toLowerCase().includes('sesi')
+          if (!isTarget) return item
+          return {
+            ...item,
+            description: { id: milestone, en: milestone.replace('.', ',') },
+          }
+        }),
+      }
+    })
+    const msg = tx(
+      `Metrik sesi terlaksana diperbarui menjadi ${milestone}.`,
+      `Sessions delivered metric updated to ${milestone.replace('.', ',')}.`,
+    )
+    setMetricsFeedback({ tone: 'success', text: msg })
+    onNotify?.('success', msg)
+  }
+
+  const handleConfirmResetMetrics = () => {
+    setResetMetricsConfirmOpen(false)
+    setMetricsFeedback(null)
+    onCommitChange((prev) => ({
+      ...prev,
+      items: createOfficialTrustMetrics(),
+    }))
+    const msg = tx(
+      '4 angka Trust Metrics resmi (3.000+, 18, 5,0, 53) berhasil dipulihkan.',
+      'Official 4 Trust Metrics (3,000+, 18, 5.0, 53) restored.',
+    )
+    setMetricsFeedback({ tone: 'success', text: msg })
+    onNotify?.('success', msg)
   }
 
   const campaigns: HeroCampaigns = section.campaigns ?? createDefaultHeroCampaigns()
@@ -249,6 +537,31 @@ export function HeroSectionEditor({
     } else {
       onCommitChange(apply)
     }
+  }
+
+  const updateHeroCopyAndSlideZero = (
+    patch: Partial<
+      Pick<
+        HeroSection,
+        'headline' | 'description' | 'primaryCta' | 'primaryCtaUrl' | 'secondaryCta' | 'secondaryCtaUrl'
+      >
+    >,
+    coalesceKey: string,
+  ) => {
+    onFieldChange((prev) => {
+      const mergedSlides = buildMergedHeroSlideItems(prev)
+      if (mergedSlides[0]) {
+        mergedSlides[0] = {
+          ...mergedSlides[0],
+          ...patch,
+        }
+      }
+      return {
+        ...prev,
+        ...patch,
+        slideItems: mergedSlides,
+      }
+    }, coalesceKey)
   }
 
   const stepList = activeSlide.steps ?? []
@@ -319,7 +632,7 @@ export function HeroSectionEditor({
             localeMode={localeMode}
             error={issueLookup.getFieldError('hero', 'headline')}
             onChange={(next) =>
-              onFieldChange((prev) => ({ ...prev, headline: next }), 'hero.headline')
+              updateHeroCopyAndSlideZero({ headline: next }, 'hero.headline')
             }
           />
           <BilingualField
@@ -330,7 +643,7 @@ export function HeroSectionEditor({
             localeMode={localeMode}
             error={issueLookup.getFieldError('hero', 'description')}
             onChange={(next) =>
-              onFieldChange((prev) => ({ ...prev, description: next }), 'hero.description')
+              updateHeroCopyAndSlideZero({ description: next }, 'hero.description')
             }
           />
 
@@ -342,7 +655,7 @@ export function HeroSectionEditor({
               localeMode={localeMode}
               error={issueLookup.getFieldError('hero', 'primaryCta')}
               onChange={(next) =>
-                onFieldChange((prev) => ({ ...prev, primaryCta: next }), 'hero.primaryCta')
+                updateHeroCopyAndSlideZero({ primaryCta: next }, 'hero.primaryCta')
               }
             />
             <CmsUrlField
@@ -352,10 +665,7 @@ export function HeroSectionEditor({
               optional
               error={asFieldError(issueLookup.getFieldError('hero', 'primaryCtaUrl'))}
               onChange={(nextVal) =>
-                onFieldChange(
-                  (prev) => ({ ...prev, primaryCtaUrl: nextVal }),
-                  'hero.primaryCtaUrl',
-                )
+                updateHeroCopyAndSlideZero({ primaryCtaUrl: nextVal }, 'hero.primaryCtaUrl')
               }
             />
           </div>
@@ -368,7 +678,7 @@ export function HeroSectionEditor({
               localeMode={localeMode}
               error={issueLookup.getFieldError('hero', 'secondaryCta')}
               onChange={(next) =>
-                onFieldChange((prev) => ({ ...prev, secondaryCta: next }), 'hero.secondaryCta')
+                updateHeroCopyAndSlideZero({ secondaryCta: next }, 'hero.secondaryCta')
               }
             />
             <CmsUrlField
@@ -378,24 +688,23 @@ export function HeroSectionEditor({
               optional
               error={asFieldError(issueLookup.getFieldError('hero', 'secondaryCtaUrl'))}
               onChange={(nextVal) =>
-                onFieldChange(
-                  (prev) => ({ ...prev, secondaryCtaUrl: nextVal }),
-                  'hero.secondaryCtaUrl',
-                )
+                updateHeroCopyAndSlideZero({ secondaryCtaUrl: nextVal }, 'hero.secondaryCtaUrl')
               }
             />
           </div>
 
           <MediaPickerField
-            label={tx('Gambar Banner Cadangan Hero', 'Hero Fallback Banner Image')}
+            label={tx('Foto / Video Banner Cadangan Hero', 'Hero Fallback Banner Media')}
             fieldId="hero.media"
             value={section.media}
             localeMode={localeMode}
+            allowVideo
             aspectHint="16:11 (1600×901)"
             error={asFieldError(issueLookup.getFieldError('hero', 'media'))}
             onUpload={(file) =>
               onUploadMedia(file, {
                 slug: 'hero-fallback-banner',
+                allowVideo: true,
                 altId: section.media?.alt?.id,
                 altEn: section.media?.alt?.en,
               })
@@ -500,6 +809,45 @@ export function HeroSectionEditor({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800/60">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 gap-1 px-2 text-xs"
+                    disabled={safeSlideIndex === 0}
+                    aria-label={tx('Geser slide ke kiri', 'Move slide left')}
+                    onClick={() => moveHeroSlide(safeSlideIndex, -1)}
+                  >
+                    <ArrowLeft className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                    <span className="hidden sm:inline">{tx('Kiri', 'Left')}</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 gap-1 px-2 text-xs"
+                    disabled={safeSlideIndex === slides.length - 1}
+                    aria-label={tx('Geser slide ke kanan', 'Move slide right')}
+                    onClick={() => moveHeroSlide(safeSlideIndex, 1)}
+                  >
+                    <span className="hidden sm:inline">{tx('Kanan', 'Right')}</span>
+                    <ArrowRight className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                  </Button>
+                </div>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 gap-1.5 text-xs"
+                  disabled={slides.length >= HERO_SLIDES_MAX}
+                  onClick={handleDuplicateSlide}
+                >
+                  <Copy className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                  <span>{tx('Duplikat Slide', 'Duplicate Slide')}</span>
+                </Button>
+
                 <button
                   type="button"
                   role="switch"
@@ -520,7 +868,7 @@ export function HeroSectionEditor({
                   <span>{tx('Tampilkan Slide', 'Show Slide')}</span>
                 </button>
 
-                {safeSlideIndex >= DEFAULT_HERO_SLIDE_COUNT && (
+                {!isBuiltInHeroSlide(activeSlide) && (
                   <Button
                     type="button"
                     variant="outline"
@@ -624,37 +972,103 @@ export function HeroSectionEditor({
               }
             />
 
-            <div className="grid gap-4 @[34rem]/editor:grid-cols-2">
-              <BilingualField
-                label={tx('Info Lokasi (Opsional)', 'Location Info')}
-                fieldId={`hero.${slidePrefix}.location`}
-                value={activeSlide.location ?? { id: '', en: '' }}
-                optional
-                localeMode={localeMode}
-                error={issueLookup.getFieldError('hero', `${slidePrefix}.location`)}
-                onChange={(next) =>
-                  updateSlideAt(
-                    safeSlideIndex,
-                    (slide) => ({ ...slide, location: next }),
-                    `hero.${slidePrefix}.location`,
-                  )
-                }
-              />
-              <BilingualField
-                label={tx('Catatan Tambahan (Opsional)', 'Additional Note')}
-                fieldId={`hero.${slidePrefix}.note`}
-                value={activeSlide.note ?? { id: '', en: '' }}
-                optional
-                localeMode={localeMode}
-                error={issueLookup.getFieldError('hero', `${slidePrefix}.note`)}
-                onChange={(next) =>
-                  updateSlideAt(
-                    safeSlideIndex,
-                    (slide) => ({ ...slide, note: next }),
-                    `hero.${slidePrefix}.note`,
-                  )
-                }
-              />
+            <div className="space-y-4">
+              {((activeSlide.layout ?? 'practice') === 'practice' ||
+                activeSlide.layout === 'pet-garden') && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 dark:border-slate-800 dark:bg-slate-900/40">
+                  <HeroSlideIconPicker
+                    label={
+                      activeSlide.layout === 'pet-garden'
+                        ? tx(
+                            `Ikon Catatan Slide ${safeSlideIndex + 1}`,
+                            `Slide ${safeSlideIndex + 1} Note Icon`,
+                          )
+                        : tx(
+                            `Ikon Lokasi Slide ${safeSlideIndex + 1}`,
+                            `Slide ${safeSlideIndex + 1} Location Icon`,
+                          )
+                    }
+                    ariaLabel={
+                      activeSlide.layout === 'pet-garden'
+                        ? tx(
+                            `Ikon catatan slide ${safeSlideIndex + 1}`,
+                            `Slide ${safeSlideIndex + 1} note icon`,
+                          )
+                        : tx(
+                            `Ikon lokasi slide ${safeSlideIndex + 1}`,
+                            `Slide ${safeSlideIndex + 1} location icon`,
+                          )
+                    }
+                    value={
+                      activeSlide.detailIcon ??
+                      getDefaultDetailIcon(activeSlide.layout ?? 'practice')
+                    }
+                    onChange={(icon) =>
+                      updateSlideAt(safeSlideIndex, (slide) => ({
+                        ...slide,
+                        detailIcon: icon,
+                      }))
+                    }
+                  />
+                </div>
+              )}
+
+              {(activeSlide.layout === 'big10' ||
+                activeSlide.layout === 'scientific-brief' ||
+                activeSlide.layout === 'wisdom-ella') && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 dark:border-slate-800 dark:bg-slate-900/40">
+                  <HeroSlideIconPicker
+                    label={tx(
+                      `Ikon Pil / Badge Visual Slide ${safeSlideIndex + 1}`,
+                      `Slide ${safeSlideIndex + 1} Pill / Badge Icon`,
+                    )}
+                    ariaLabel={tx(
+                      `Ikon pil visual slide ${safeSlideIndex + 1}`,
+                      `Slide ${safeSlideIndex + 1} pill icon`,
+                    )}
+                    value={activeSlide.pillIcon ?? getDefaultPillIcon()}
+                    onChange={(icon) =>
+                      updateSlideAt(safeSlideIndex, (slide) => ({
+                        ...slide,
+                        pillIcon: icon,
+                      }))
+                    }
+                  />
+                </div>
+              )}
+
+              <div className="grid gap-4 @[34rem]/editor:grid-cols-2">
+                <BilingualField
+                  label={tx('Info Lokasi (Opsional)', 'Location Info')}
+                  fieldId={`hero.${slidePrefix}.location`}
+                  value={activeSlide.location ?? { id: '', en: '' }}
+                  optional
+                  localeMode={localeMode}
+                  error={issueLookup.getFieldError('hero', `${slidePrefix}.location`)}
+                  onChange={(next) =>
+                    updateSlideAt(
+                      safeSlideIndex,
+                      (slide) => ({ ...slide, location: next }),
+                      `hero.${slidePrefix}.location`,
+                    )
+                  }
+                />
+                <BilingualField
+                  label={tx('Catatan Tambahan (Opsional)', 'Additional Note')}
+                  fieldId={`hero.${slidePrefix}.note`}
+                  value={activeSlide.note ?? { id: '', en: '' }}
+                  optional
+                  localeMode={localeMode}
+                  error={issueLookup.getFieldError('hero', `${slidePrefix}.note`)}
+                  onChange={(next) =>
+                    updateSlideAt(
+                      safeSlideIndex,
+                      (slide) => ({ ...slide, note: next }),
+                      `hero.${slidePrefix}.note`,
+                    )
+                  }
+                />
+              </div>
             </div>
 
             <div className="grid gap-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-900/40">
@@ -721,15 +1135,17 @@ export function HeroSectionEditor({
             </div>
 
             <MediaPickerField
-              label={tx('Foto Utama Slide (ID / Default)', 'Slide Primary Photo (ID / Default)')}
+              label={tx('Foto / Video Utama Slide (ID / Default)', 'Slide Primary Photo / Video (ID / Default)')}
               fieldId={`hero.${slidePrefix}.media`}
               value={activeSlide.media}
               localeMode={localeMode}
+              allowVideo
               aspectHint="16:11"
               error={asFieldError(issueLookup.getFieldError('hero', `${slidePrefix}.media`))}
               onUpload={(file) =>
                 onUploadMedia(file, {
                   slug: `hero-slide-${safeSlideIndex + 1}`,
+                  allowVideo: true,
                   altId: activeSlide.media?.alt?.id,
                   altEn: activeSlide.media?.alt?.en,
                 })
@@ -943,13 +1359,19 @@ export function HeroSectionEditor({
             </div>
 
             <HeroSlideElementsEditor
+              key={activeSlide.id || safeSlideIndex}
               slide={activeSlide}
+              localeMode={localeMode}
               onChange={(updater) => updateSlideAt(safeSlideIndex, updater)}
+              onCoalescedChange={(nextSlide, coalesceKey) =>
+                updateSlideAt(safeSlideIndex, () => nextSlide, coalesceKey)
+              }
               upload={(file, name) =>
                 onUploadMedia(file, {
                   slug: `hero-slide-${safeSlideIndex + 1}-${name.toLowerCase()}`,
-                  altId: `Gambar slide ${safeSlideIndex + 1}`,
-                  altEn: `Hero slide ${safeSlideIndex + 1} picture`,
+                  allowVideo: true,
+                  altId: `Media slide ${safeSlideIndex + 1}`,
+                  altEn: `Hero slide ${safeSlideIndex + 1} media`,
                 })
               }
             />
@@ -959,6 +1381,41 @@ export function HeroSectionEditor({
 
       {activeSubTab === 'campaigns' && (
         <div className="space-y-5 rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/60 sm:p-5">
+          <div
+            role="note"
+            className="flex items-start gap-3 rounded-xl border border-navy-200 bg-navy-50/70 p-4 text-xs text-navy-900 dark:border-navy-800 dark:bg-navy-950/40 dark:text-slate-200"
+          >
+            <Info className="mt-0.5 size-4 shrink-0 text-navy-700 dark:text-gold-400" strokeWidth={1.75} aria-hidden="true" />
+            <div className="space-y-1.5 leading-relaxed">
+              <p className="font-semibold">
+                {tx(
+                  'Kartu program aktif di beranda dikelola melalui Produk Featured, dan visibilitas floating dock dikelola melalui Pengaturan Situs.',
+                  'Live campaign cards on the homepage are governed by Featured Products, and floating dock visibility is governed by Site Settings.',
+                )}
+              </p>
+              <p className="text-slate-600 dark:text-slate-300">
+                {tx(
+                  'Daftar kartu di bawah ini berfungsi sebagai konfigurasi cadangan (fallback) apabila produk featured aktif belum tersedia. Eyebrow, deskripsi, dan sakelar tampil strip tetap diatur dari sini.',
+                  'Card entries below serve as fallback configuration when active featured products are unavailable. Strip eyebrow, description, and strip visibility toggle remain controlled here.',
+                )}
+              </p>
+              <div className="flex flex-wrap gap-3 pt-0.5 font-semibold">
+                <Link
+                  to="/dashboard/featured-products"
+                  className="inline-flex items-center gap-1 rounded-xs text-navy-700 underline underline-offset-2 hover:text-navy-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-500 dark:text-gold-400"
+                >
+                  {tx('Kelola Produk Featured →', 'Manage Featured Products →')}
+                </Link>
+                <Link
+                  to="/dashboard/site-settings"
+                  className="inline-flex items-center gap-1 rounded-xs text-navy-700 underline underline-offset-2 hover:text-navy-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-500 dark:text-gold-400"
+                >
+                  {tx('Kelola Pengaturan Situs →', 'Manage Site Settings →')}
+                </Link>
+              </div>
+            </div>
+          </div>
+
           <div className="flex flex-wrap gap-3">
             <button
               type="button"
@@ -1063,6 +1520,19 @@ export function HeroSectionEditor({
                   },
                 ],
               }))
+            }
+            onDuplicate={(idx) =>
+              updateCampaigns((prev) => {
+                const source = prev.cards[idx]
+                if (!source || prev.cards.length >= 6) return prev
+                const cloned = {
+                  ...structuredClone(source),
+                  id: generateSafeCmsId('campaign-card'),
+                }
+                const nextCards = [...prev.cards]
+                nextCards.splice(idx + 1, 0, cloned)
+                return { ...prev, cards: reindexPositions(nextCards) }
+              })
             }
             onReorder={(nextCards) =>
               updateCampaigns((prev) => ({ ...prev, cards: nextCards }))
@@ -1233,7 +1703,89 @@ export function HeroSectionEditor({
       )}
 
       {activeSubTab === 'metrics' && (
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/60 sm:p-5">
+        <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/60 sm:p-5">
+          <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-900/40">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                  {tx('Sinkronisasi & Preset Cepat Metrik', 'Metrics Sync & Quick Presets')}
+                </p>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  {tx(
+                    'Sinkronkan jumlah psikolog aktif dari database atau terapkan preset angka sesi resmi.',
+                    'Sync active psychologist count from the database or apply official session milestone presets.',
+                  )}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 gap-1.5 border-gold-300 bg-white text-xs font-semibold text-navy-800 hover:bg-gold-50 dark:bg-slate-900 dark:text-gold-300"
+                  disabled={isSyncingPsychologists}
+                  onClick={() => void handleSyncPsychologistCount()}
+                >
+                  {isSyncingPsychologists ? (
+                    <Loader2 className="size-3.5 animate-spin" strokeWidth={1.75} aria-hidden="true" />
+                  ) : (
+                    <RefreshCw className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                  )}
+                  <span>{tx('Sync DB Psikolog', 'Sync DB Psikolog')}</span>
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 gap-1.5 border-amber-300 bg-white text-xs font-semibold text-amber-800 hover:bg-amber-50 dark:bg-slate-900 dark:text-amber-300"
+                  onClick={() => setResetMetricsConfirmOpen(true)}
+                >
+                  <RotateCcw className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                  <span>{tx('Reset Metrik Resmi', 'Reset Metrik Resmi')}</span>
+                </Button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-2.5 dark:border-slate-800">
+              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                {tx('Preset Cepat Sesi:', 'Quick Session Presets:')}
+              </span>
+              {SESSION_MILESTONE_PRESETS.map((milestone) => (
+                <Button
+                  key={milestone}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2.5 text-xs tabular-nums"
+                  onClick={() => applySessionMilestonePreset(milestone)}
+                >
+                  {milestone}
+                </Button>
+              ))}
+            </div>
+
+            {metricsFeedback && (
+              <p
+                role={metricsFeedback.tone === 'error' ? 'alert' : 'status'}
+                className={cn(
+                  'flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium',
+                  metricsFeedback.tone === 'error'
+                    ? 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300'
+                    : 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300',
+                )}
+              >
+                {metricsFeedback.tone === 'error' ? (
+                  <AlertCircle className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                ) : (
+                  <CheckCircle2 className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                )}
+                <span>{metricsFeedback.text}</span>
+              </p>
+            )}
+          </div>
+
           <RepeaterList
             title={tx('Metrik Kepercayaan (Trust Metrics)', 'Trust Metrics')}
             description={tx('3–4 statistik singkat di bawah Hero (mis. jumlah sesi, rating Google).', '3–4 concise trust stats below the Hero.')}
@@ -1258,6 +1810,19 @@ export function HeroSectionEditor({
                   },
                 ],
               }))
+            }
+            onDuplicate={(idx) =>
+              onCommitChange((prev) => {
+                const source = prev.items[idx]
+                if (!source || prev.items.length >= LANDING_REPEATER_BOUNDS.hero.max) return prev
+                const cloned = {
+                  ...structuredClone(source),
+                  id: generateSafeCmsId('metric'),
+                }
+                const nextItems = [...prev.items]
+                nextItems.splice(idx + 1, 0, cloned)
+                return { ...prev, items: reindexPositions(nextItems) }
+              })
             }
             onReorder={(nextItems) =>
               onCommitChange((prev) => ({ ...prev, items: nextItems }))
@@ -1331,6 +1896,20 @@ export function HeroSectionEditor({
         cancelLabel={tx('Batal', 'Cancel')}
         tone="danger"
         onConfirm={handleConfirmDeleteSlide}
+      />
+
+      <CmsConfirmDialog
+        open={resetMetricsConfirmOpen}
+        onOpenChange={setResetMetricsConfirmOpen}
+        title={tx('Pulihkan 4 Metrik Kepercayaan Resmi?', 'Restore Official 4 Trust Metrics?')}
+        description={tx(
+          'Daftar metrik kepercayaan akan dikembalikan ke 4 angka resmi (3.000+ sesi, 18 psikolog, rating 5,0, 53 ulasan).',
+          'Trust metrics will be reset to the 4 official figures (3,000+ sessions, 18 psychologists, 5.0 rating, 53 reviews).',
+        )}
+        confirmLabel={tx('Reset Metrik Resmi', 'Reset Metrik Resmi')}
+        cancelLabel={tx('Batal', 'Cancel')}
+        tone="warning"
+        onConfirm={handleConfirmResetMetrics}
       />
     </div>
   )

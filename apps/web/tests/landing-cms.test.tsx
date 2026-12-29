@@ -2,19 +2,29 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import {
+  HERO_SLIDES_MAX,
+  LANDING_SECTION_ORDER,
   getDefaultLandingSection,
   testimonialKey,
   type ClientStoriesSection,
+  type HeroSection,
   type LandingContentMutation,
   type UserDto,
 } from '@attentiveid/shared'
+import { useState } from 'react'
 import { AppRoutes } from '../src/App'
 import { AuthProvider } from '../src/features/auth/auth-context'
+import { buildValidationIssueLookup } from '../src/components/cms'
 import i18n from '../src/i18n'
+import { HeroSectionEditor } from '../src/pages/dashboard/landing-cms/HeroSectionEditor'
 import {
   removeClientStoryItem,
   updateClientStoryItemPreservingHidden,
 } from '../src/pages/dashboard/landing-cms/client-stories-helpers'
+import {
+  LANDING_SECTION_REGISTRY,
+  getLandingSectionDefinition,
+} from '../src/pages/dashboard/landing-cms/section-registry'
 
 const adminUser: UserDto = {
   id: 'user-admin-001',
@@ -74,14 +84,15 @@ describe('Landing & Testimonials CMS Page Components', () => {
         })
       }
       if (url.endsWith('/api/admin/landing/preview') && init?.method === 'POST') {
+        expect((init.headers as Record<string, string>)['X-Expected-Revision-Id']).toBe('rev-initial-1')
         return Promise.resolve({
           ok: true,
-          json: async () => ({ status: 'success', capability: 'signed.preview.cap' }),
+          json: async () => ({ status: 'success', capability: 'signed.preview.cap', revisionId: 'rev-preview-2', currentRevisionId: 'rev-preview-2' }),
         })
       }
       return Promise.resolve({
         ok: true,
-        json: async () => ({ status: 'success', content: validLandingContent }),
+        json: async () => ({ status: 'success', content: validLandingContent, currentRevisionId: 'rev-initial-1', activeDraftRevisionId: null, publishedRevisionId: 'rev-initial-1', hasActiveDraft: false }),
       })
     })
     vi.stubGlobal('fetch', fetchMock)
@@ -97,10 +108,10 @@ describe('Landing & Testimonials CMS Page Components', () => {
     await waitFor(() => {
       expect(screen.getByText('Landing Content Editor')).toBeDefined()
       expect(screen.getByText('Terbitkan ke Publik')).toBeDefined()
-      expect(screen.getByText('Preview Draft ↗')).toBeDefined()
+      expect((screen.getByText(/Buka Pratinjau URL ↗|Open Preview URL ↗/).closest('button') as HTMLButtonElement).disabled).toBe(false)
     }, WAIT_OPTS)
 
-    fireEvent.click(screen.getByText('Preview Draft ↗'))
+    fireEvent.click(screen.getByText(/Buka Pratinjau URL ↗|Open Preview URL ↗/))
     await waitFor(() => {
       expect(mockOpenWindow.location.href).toBe('/preview/landing#capability=signed.preview.cap')
     }, WAIT_OPTS)
@@ -119,21 +130,23 @@ describe('Landing & Testimonials CMS Page Components', () => {
       }
       if (url.endsWith('/api/admin/landing/draft') && init?.method === 'PUT') {
         draftBody = JSON.parse(String(init.body))
+        expect((init.headers as Record<string, string>)['X-Expected-Revision-Id']).toBe('rev-initial-1')
         return Promise.resolve({
           ok: true,
-          json: async () => ({ status: 'success', revision: { content: draftBody } }),
+          json: async () => ({ status: 'success', currentRevisionId: 'rev-draft-2', hasActiveDraft: true, revision: { id: 'rev-draft-2', content: draftBody } }),
         })
       }
       if (url.endsWith('/api/admin/landing/publish') && init?.method === 'POST') {
         publishBody = JSON.parse(String(init.body))
+        expect((init.headers as Record<string, string>)['X-Expected-Revision-Id']).toBe('rev-draft-2')
         return Promise.resolve({
           ok: true,
-          json: async () => ({ status: 'success', revisionId: 'rev-pub-1', content: publishBody }),
+          json: async () => ({ status: 'success', revisionId: 'rev-pub-1', currentRevisionId: 'rev-pub-1', publishedRevisionId: 'rev-pub-1', hasActiveDraft: false, content: publishBody }),
         })
       }
       return Promise.resolve({
         ok: true,
-        json: async () => ({ status: 'success', content: validLandingContent }),
+        json: async () => ({ status: 'success', content: validLandingContent, currentRevisionId: 'rev-initial-1', publishedRevisionId: 'rev-initial-1', activeDraftRevisionId: null, hasActiveDraft: false }),
       })
     })
     vi.stubGlobal('fetch', fetchMock)
@@ -190,12 +203,12 @@ describe('Landing & Testimonials CMS Page Components', () => {
         savedDraftBody = JSON.parse(String(init.body))
         return Promise.resolve({
           ok: true,
-          json: async () => ({ status: 'success', revision: { content: savedDraftBody } }),
+          json: async () => ({ status: 'success', currentRevisionId: 'rev-draft-2', hasActiveDraft: true, revision: { id: 'rev-draft-2', content: savedDraftBody } }),
         })
       }
       return Promise.resolve({
         ok: true,
-        json: async () => ({ status: 'success', content: dirtyContent }),
+        json: async () => ({ status: 'success', content: dirtyContent, currentRevisionId: 'rev-initial-1', hasActiveDraft: false }),
       })
     })
     vi.stubGlobal('fetch', fetchMock)
@@ -210,6 +223,7 @@ describe('Landing & Testimonials CMS Page Components', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Landing Content Editor')).toBeDefined()
+      expect((screen.getByText('Simpan Draft').closest('button') as HTMLButtonElement).disabled).toBe(false)
     }, WAIT_OPTS)
 
     fireEvent.click(screen.getByText('Simpan Draft'))
@@ -260,6 +274,7 @@ describe('Landing & Testimonials CMS Page Components', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Landing Content Editor')).toBeDefined()
+      expect((screen.getByText('Simpan Draft').closest('button') as HTMLButtonElement).disabled).toBe(false)
     }, WAIT_OPTS)
 
     // Navigate to Hero Slides sub-tab, then select Slide 03 in the slide selector tabs
@@ -305,6 +320,9 @@ describe('Landing & Testimonials CMS Page Components', () => {
     expect(screen.getByText(/Belum ada kartu langkah/i)).toBeDefined()
 
     savedDraftBody = null
+    await waitFor(() => {
+      expect((screen.getByText('Simpan Draft').closest('button') as HTMLButtonElement).disabled).toBe(false)
+    }, WAIT_OPTS)
     fireEvent.click(screen.getByText('Simpan Draft'))
     await waitFor(() => {
       expect(savedDraftBody).not.toBeNull()
@@ -426,6 +444,7 @@ describe('Landing & Testimonials CMS Page Components', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Landing Content Editor')).toBeDefined()
+      expect((screen.getByText('Simpan Draft').closest('button') as HTMLButtonElement).disabled).toBe(false)
     }, WAIT_OPTS)
 
     // Move "Area Layanan & Dukungan" up before Hero
@@ -625,6 +644,11 @@ describe('Landing & Testimonials CMS Page Components', () => {
       expect(screen.getByText('Landing Content Editor')).toBeDefined()
     }, WAIT_OPTS)
 
+    // Default editor language mode is single-language ID; switch to Dual to edit both ID and EN
+    const editorLocaleTablist = screen.getByRole('tablist', { name: /Mode bahasa editor|Editor language mode/i })
+    expect(within(editorLocaleTablist).getByRole('tab', { name: 'ID' })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.click(within(editorLocaleTablist).getByRole('tab', { name: 'Dual' }))
+
     // Clear both ID and EN of Hero Slide 2 headline, then navigate away to FAQ section
     fireEvent.click(screen.getByRole('tab', { name: 'Slides' }))
     fireEvent.click(screen.getByRole('button', { name: /02\s+Taman & anabul/i }))
@@ -712,6 +736,7 @@ describe('Landing & Testimonials CMS Page Components', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Landing Content Editor')).toBeInTheDocument()
+      expect((screen.getByText('Open Preview URL ↗').closest('button') as HTMLButtonElement).disabled).toBe(false)
     }, WAIT_OPTS)
 
     // Navigate to Client Stories section
@@ -769,6 +794,11 @@ describe('Landing & Testimonials CMS Page Components', () => {
     expect(savedStoriesBeforeRemove.display?.hiddenKeys).toEqual([expectedRemappedKey])
     expect(savedStoriesBeforeRemove.display?.hiddenKeys).not.toContain(initialHiddenKey)
 
+    // Wait for first Save Draft to settle before subsequent clicks
+    await waitFor(() => {
+      expect((screen.getByText('Simpan Draft').closest('button') as HTMLButtonElement).disabled).toBe(false)
+    }, WAIT_OPTS)
+
     // Remove the hidden 4th item -> prunes its key from hiddenKeys and locks repeater at min 3 items
     fireEvent.click(screen.getByRole('button', { name: 'Remove item 4' }))
     const removeDialog = await screen.findByRole('dialog', undefined, WAIT_OPTS)
@@ -779,6 +809,9 @@ describe('Landing & Testimonials CMS Page Components', () => {
     expect(screen.getByRole('button', { name: 'Remove item 3' })).toBeDisabled()
 
     savedDraftBody = null
+    await waitFor(() => {
+      expect((screen.getByText('Simpan Draft').closest('button') as HTMLButtonElement).disabled).toBe(false)
+    }, WAIT_OPTS)
     fireEvent.click(screen.getByText('Simpan Draft'))
     await waitFor(() => {
       expect(savedDraftBody).not.toBeNull()
@@ -833,4 +866,381 @@ describe('Landing & Testimonials CMS Page Components', () => {
     const blocked = removeClientStoryItem(afterRemovingDup, 0)
     expect(blocked).toBe(afterRemovingDup)
   })
+
+  it('syncs Hero Copy & CTA edits into slideItems[0], updates badge on Preview Draft, and handles 409 STALE_REVISION via CmsConflictDialog', async () => {
+    await i18n.changeLanguage('id')
+    const mockOpenWindow = { opener: null as any, location: { href: '' }, close: vi.fn() }
+    vi.spyOn(window, 'open').mockReturnValue(mockOpenWindow as any)
+
+    const latestContent = structuredClone(validLandingContent) as any
+    latestContent.sections[0].headline = { id: 'Versi Terbaru Admin Lain', en: 'Latest From Other Admin' }
+
+    let getCount = 0
+    let savedDraftBody: any = null
+    const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (url.endsWith('/api/auth/refresh')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ status: 'success', accessToken: 'valid.jwt.token', user: adminUser }),
+        })
+      }
+      if (url.endsWith('/api/admin/landing/preview') && init?.method === 'POST') {
+        savedDraftBody = JSON.parse(String(init.body))
+        expect((init.headers as Record<string, string>)['X-Expected-Revision-Id']).toBe('rev-1')
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            status: 'success',
+            capability: 'cap-preview-1',
+            revisionId: 'rev-2',
+            currentRevisionId: 'rev-2',
+          }),
+        })
+      }
+      if (url.endsWith('/api/admin/landing/draft') && init?.method === 'PUT') {
+        expect((init.headers as Record<string, string>)['X-Expected-Revision-Id']).toBe('rev-2')
+        return Promise.resolve({
+          ok: false,
+          status: 409,
+          json: async () => ({
+            status: 'conflict',
+            code: 'STALE_REVISION',
+            message: 'Editor Anda sudah tertinggal.',
+            currentRevisionId: 'rev-3',
+            latestRevisionNumber: 3,
+          }),
+        })
+      }
+      if (url.endsWith('/api/admin/landing')) {
+        getCount += 1
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            status: 'success',
+            content: getCount === 1 ? validLandingContent : latestContent,
+            currentRevisionId: getCount === 1 ? 'rev-1' : 'rev-3',
+            hasActiveDraft: getCount > 1,
+          }),
+        })
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ status: 'success' }),
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <MemoryRouter initialEntries={['/dashboard/landing']}>
+        <AuthProvider>
+          <AppRoutes />
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Landing Content Editor')).toBeInTheDocument()
+      expect((screen.getByText('Buka Pratinjau URL ↗').closest('button') as HTMLButtonElement).disabled).toBe(false)
+    }, WAIT_OPTS)
+
+    // Edit Hero headline in Copy & CTA -> immediately reflects in LivePreviewFrame & slideItems[0]
+    const heroHeadlineId = document.querySelector<HTMLInputElement>('[data-cms-field="hero.headline.id"]')!
+    fireEvent.change(heroHeadlineId, { target: { value: 'Headline Copy CTA Baru' } })
+
+    const previewFrame = screen.getByTestId('live-preview-frame')
+    await waitFor(() => {
+      expect(within(previewFrame).getByText('Headline Copy CTA Baru')).toBeInTheDocument()
+    }, WAIT_OPTS)
+    expect(screen.getByText('Perubahan belum disimpan')).toBeInTheDocument()
+
+    // Click Open Preview URL -> persists slideItems[0] sync and flips badge to Draf tersimpan (berbeda dari Tayang)
+    fireEvent.click(screen.getByText('Buka Pratinjau URL ↗'))
+    await waitFor(() => {
+      expect(savedDraftBody).not.toBeNull()
+      expect(screen.getByText('Draf tersimpan (berbeda dari Tayang)')).toBeInTheDocument()
+    }, WAIT_OPTS)
+    expect(savedDraftBody.sections[0].slideItems[0].headline.id).toBe('Headline Copy CTA Baru')
+
+    // Make another edit and Save Draft -> server responds 409 STALE_REVISION -> opens CmsConflictDialog
+    fireEvent.change(heroHeadlineId, { target: { value: 'Perubahan Konflik Lokal' } })
+    fireEvent.click(screen.getByText('Simpan Draft'))
+
+    const conflictDialog = await screen.findByRole('dialog', undefined, WAIT_OPTS)
+    expect(within(conflictDialog).getByText('Konflik Revisi Terdeteksi')).toBeInTheDocument()
+    expect(within(conflictDialog).getByText('Salin Perubahan Saya (JSON)')).toBeInTheDocument()
+    expect(within(conflictDialog).getByText('Unduh Backup (.json)')).toBeInTheDocument()
+
+    // Click Muat Versi Terbaru -> reloads GET /api/admin/landing and updates editor to latestContent
+    fireEvent.click(within(conflictDialog).getByRole('button', { name: /Muat Versi Terbaru/i }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(
+        document.querySelector<HTMLInputElement>('[data-cms-field="hero.headline.id"]')!.value,
+      ).toBe('Versi Terbaru Admin Lain')
+    }, WAIT_OPTS)
+  }, TEST_TIMEOUT_MS)
+
+  it('shows explicit previewTargetLabel transitions, target revision number in Publish dialog, and registers all 10 sections in LANDING_SECTION_REGISTRY', async () => {
+    await i18n.changeLanguage('id')
+    for (const key of LANDING_SECTION_ORDER) {
+      const def = getLandingSectionDefinition(key)
+      expect(def.key).toBe(key)
+      expect(LANDING_SECTION_REGISTRY[key]).toBe(def)
+      expect(def.getDefault().key).toBe(key)
+    }
+
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url.endsWith('/api/auth/refresh')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ status: 'success', accessToken: 'valid.jwt.token', user: adminUser }),
+        })
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          status: 'success',
+          content: validLandingContent,
+          revision: { id: 'rev-182', revisionNumber: 182, status: 'draft' },
+          currentRevisionId: 'rev-182',
+          activeDraftRevisionId: 'rev-182',
+          publishedRevisionId: 'rev-181',
+          hasActiveDraft: true,
+        }),
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <MemoryRouter initialEntries={['/dashboard/landing']}>
+        <AuthProvider>
+          <AppRoutes />
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Draf tersimpan (berbeda dari Tayang)')).toBeInTheDocument()
+    }, WAIT_OPTS)
+    expect(screen.getAllByText('Pratinjau Draf Tersimpan').length).toBeGreaterThan(0)
+
+    fireEvent.change(
+      document.querySelector<HTMLInputElement>('[data-cms-field="hero.headline.id"]')!,
+      { target: { value: 'Ubah Judul Draf' } },
+    )
+    expect(screen.getAllByText('Pratinjau Draf (Belum Disimpan)').length).toBeGreaterThan(0)
+
+    fireEvent.click(screen.getByText('Terbitkan ke Publik'))
+    const dialog = await screen.findByRole('dialog', undefined, WAIT_OPTS)
+    expect(within(dialog).getByText('Revisi target: Revisi #182')).toBeInTheDocument()
+  }, TEST_TIMEOUT_MS)
+
+  it('supports Phase 3 Hero parity controls: HeroSlideIconPicker, slide reorder & duplicate limit, Sync DB Psikolog (200 + 403 fallback), presets, reset confirm, and Campaign governance links', async () => {
+    await i18n.changeLanguage('id')
+    const initialHero = getDefaultLandingSection('hero') as HeroSection
+    let latestHero = structuredClone(initialHero)
+
+    function HeroHarness({ onUpdate }: { onUpdate: (hero: HeroSection) => void }) {
+      const [hero, setHero] = useState<HeroSection>(() => structuredClone(initialHero))
+      const [subTab, setSubTab] = useState<'copy' | 'slides' | 'campaigns' | 'metrics'>('slides')
+      const [slideIndex, setSlideIndex] = useState(0)
+
+      const applyHeroUpdate = (updater: (prev: HeroSection) => HeroSection) => {
+        setHero((prev) => {
+          const next = updater(prev)
+          onUpdate(next)
+          return next
+        })
+      }
+
+      return (
+        <MemoryRouter>
+          <HeroSectionEditor
+            section={hero}
+            localeMode="id"
+            activeSubTab={subTab}
+            onSubTabChange={setSubTab}
+            activeSlideIndex={slideIndex}
+            onSelectSlideIndex={setSlideIndex}
+            issueLookup={buildValidationIssueLookup([])}
+            onFieldChange={applyHeroUpdate}
+            onCommitChange={applyHeroUpdate}
+            onUploadMedia={vi.fn()}
+          />
+        </MemoryRouter>
+      )
+    }
+
+    const fetchMock = vi.fn()
+      // 1st Sync DB Psikolog -> 200 active count = 22
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ total: 22, psychologists: Array.from({ length: 22 }, () => ({ status: 'active' })) }),
+      })
+      // 2nd Sync DB Psikolog -> 403 on psychologists, falls back to overview stats (active = 19)
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 403,
+        json: async () => ({ message: 'Forbidden' }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ data: { psychologists: { active: 19 } } }),
+      })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<HeroHarness onUpdate={(next) => { latestHero = next }} />)
+
+    // 1. HeroSlideIconPicker updates detailIcon on Slide 1 (practice) and pillIcon on Slide 3 (big10)
+    fireEvent.click(screen.getByRole('button', { name: 'Ikon lokasi slide 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Jam / Durasi' }))
+    expect(latestHero.slideItems?.[0]?.detailIcon).toBe('clock')
+
+    fireEvent.click(screen.getByRole('button', { name: /03\s+Big 10/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Ikon pil visual slide 3' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Psikologi / Otak' }))
+    expect(latestHero.slideItems?.[2]?.pillIcon).toBe('brain')
+
+    // 2. Slide reorder (moveHeroSlide) updates activeSlideIndex & syncs new slide 0 to hero root
+    fireEvent.click(screen.getByRole('button', { name: /01\s+Praktik kami/i }))
+    const slide2OriginalHeadline = latestHero.slideItems?.[1]?.headline
+    fireEvent.click(screen.getByRole('button', { name: 'Geser slide ke kanan' }))
+    expect(latestHero.slideItems?.[0]?.id).toBe('hero-slide-2')
+    expect(latestHero.slideItems?.[1]?.id).toBe('hero-slide-1')
+    expect(latestHero.headline).toEqual(slide2OriginalHeadline)
+    expect(screen.getByRole('button', { name: /02\s+Praktik kami/i })).toHaveAttribute('aria-pressed', 'true')
+
+    // 3. Duplicate Slide inserts hidden clone and disables at HERO_SLIDES_MAX (10)
+    fireEvent.click(screen.getByRole('button', { name: /Duplikat Slide/i }))
+    expect(latestHero.slideItems).toHaveLength(6)
+    expect(latestHero.slideItems?.[2]?.visible).toBe(false)
+    expect(screen.getByRole('switch', { name: 'Tampilkan Slide' })).toHaveAttribute('aria-checked', 'false')
+
+    for (let count = 6; count < HERO_SLIDES_MAX; count += 1) {
+      fireEvent.click(screen.getByRole('button', { name: /Duplikat Slide/i }))
+    }
+    expect(latestHero.slideItems).toHaveLength(HERO_SLIDES_MAX)
+    expect(screen.getByRole('button', { name: /Duplikat Slide/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Tambah Slide/i })).toBeDisabled()
+
+    // 4. Campaign Cards governance notice links to /dashboard/featured-products & /dashboard/site-settings
+    fireEvent.click(screen.getByRole('tab', { name: 'Campaign Cards' }))
+    const note = screen.getByRole('note')
+    const featuredLink = within(note).getByRole('link', { name: /Kelola Produk Featured/i })
+    const settingsLink = within(note).getByRole('link', { name: /Kelola Pengaturan Situs/i })
+    expect(featuredLink).toHaveAttribute('href', '/dashboard/featured-products')
+    expect(settingsLink).toHaveAttribute('href', '/dashboard/site-settings')
+
+    // 5. Trust Metrics: Sync DB Psikolog (200 + 403 fallback), quick presets, and Reset Metrik Resmi confirm dialog
+    fireEvent.click(screen.getByRole('tab', { name: 'Trust Metrics' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sync DB Psikolog' }))
+    await waitFor(() => {
+      expect(latestHero.items.find((i) => i.id === 'psychologist-count')?.description.id).toBe('22')
+    }, WAIT_OPTS)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sync DB Psikolog' }))
+    await waitFor(() => {
+      expect(latestHero.items.find((i) => i.id === 'psychologist-count')?.description.id).toBe('19')
+    }, WAIT_OPTS)
+
+    fireEvent.click(screen.getByRole('button', { name: '4.000+' }))
+    expect(latestHero.items.find((i) => i.id === 'sessions-delivered')?.description).toEqual({
+      id: '4.000+',
+      en: '4,000+',
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Metrik Resmi' }))
+    const resetDialog = await screen.findByRole('dialog', undefined, WAIT_OPTS)
+    fireEvent.click(within(resetDialog).getByRole('button', { name: 'Reset Metrik Resmi' }))
+    expect(latestHero.items.map((i) => i.description.id)).toEqual(['3.000+', '18', '5,0', '53'])
+  }, TEST_TIMEOUT_MS)
+
+  it('LandingRevisionDrawer allows scheduling a historical published revision via POST /api/admin/landing/schedule', async () => {
+    await i18n.changeLanguage('id')
+    const rev1Id = '11111111-1111-4111-8111-111111111111'
+    let scheduledBody: { publishAt?: string; revisionId?: string } | null = null
+
+    const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (url.endsWith('/api/auth/refresh')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ status: 'success', accessToken: 'valid.jwt.token', user: adminUser }),
+        })
+      }
+      if (url.endsWith('/api/admin/landing/history')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            status: 'success',
+            data: {
+              versions: [
+                {
+                  id: rev1Id,
+                  number: 1,
+                  publishedAt: '2026-09-01T10:00:00.000Z',
+                  current: false,
+                },
+              ],
+              schedules: [],
+            },
+          }),
+        })
+      }
+      if (url.endsWith('/api/admin/landing/schedule') && init?.method === 'POST') {
+        scheduledBody = JSON.parse(String(init.body))
+        return Promise.resolve({
+          ok: true,
+          status: 201,
+          json: async () => ({ status: 'success', data: { id: 'sched-1' } }),
+        })
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          status: 'success',
+          content: validLandingContent,
+          currentRevisionId: 'rev-2',
+          publishedRevisionId: 'rev-2',
+          hasActiveDraft: false,
+        }),
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <MemoryRouter initialEntries={['/dashboard/landing']}>
+        <AuthProvider>
+          <AppRoutes />
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Landing Content Editor')).toBeInTheDocument()
+      expect((screen.getByText('Simpan Draft').closest('button') as HTMLButtonElement).disabled).toBe(false)
+    }, WAIT_OPTS)
+
+    fireEvent.click(screen.getByRole('button', { name: /Riwayat/i }))
+    expect(await screen.findByText('Revisi v1', undefined, WAIT_OPTS)).toBeInTheDocument()
+
+    // Click Jadwalkan on historical published revision v1 -> switches to schedule tab with target selected
+    fireEvent.click(screen.getByRole('button', { name: 'Jadwalkan revisi v1' }))
+    expect(await screen.findByText(/Target terpilih: Versi #1/i, undefined, WAIT_OPTS)).toBeInTheDocument()
+
+    const dateInput = document.getElementById('schedule-publish-at') as HTMLInputElement
+    fireEvent.change(dateInput, { target: { value: '2027-01-15T10:30' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Jadwalkan Versi #1' }))
+
+    const confirmDialog = await screen.findByRole('dialog', undefined, WAIT_OPTS)
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Jadwalkan' }))
+
+    await waitFor(() => {
+      expect(scheduledBody).not.toBeNull()
+    }, WAIT_OPTS)
+    expect(scheduledBody).toEqual({
+      publishAt: new Date('2027-01-15T10:30').toISOString(),
+      revisionId: rev1Id,
+    })
+  }, TEST_TIMEOUT_MS)
 })

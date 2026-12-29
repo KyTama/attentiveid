@@ -11,6 +11,10 @@ export {
   type CmsConfirmTone,
 } from './CmsConfirmDialog'
 export {
+  CmsConflictDialog,
+  type CmsConflictDialogProps,
+} from './CmsConflictDialog'
+export {
   CmsEditorShell,
   type CmsEditorShellProps,
   type CmsEditorStatusBanner,
@@ -38,6 +42,7 @@ export {
   type RepeaterItemControls,
   type RepeaterListProps,
 } from './RepeaterList'
+export { reindexPositions } from './repeater-utils'
 export {
   useCmsHistory,
   type UseCmsHistoryOptions,

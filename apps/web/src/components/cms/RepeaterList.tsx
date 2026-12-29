@@ -1,21 +1,24 @@
 import { useState, type ReactNode } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useTx } from '@/features/i18n/use-tx'
 import { INTERACTIVE_SPRING } from '@/lib/motion'
 import { cn } from '@/lib/utils'
 import { CmsConfirmDialog } from './CmsConfirmDialog'
+import { reindexPositions } from './repeater-utils'
 
 export interface RepeaterItemControls {
   index: number
   total: number
   canMoveUp: boolean
   canMoveDown: boolean
+  canDuplicate: boolean
   canRemove: boolean
   moveUp: () => void
   moveDown: () => void
+  duplicate: () => void
   requestRemove: () => void
 }
 
@@ -29,6 +32,7 @@ export interface RepeaterListProps<T extends { id: string }> {
   emptyMessage?: string
   fieldIdPrefix?: string
   onAdd?: () => void
+  onDuplicate?: (index: number) => void
   onReorder: (nextItems: T[]) => void
   onRemove?: (item: T, index: number) => void
   confirmDelete?: boolean
@@ -36,16 +40,6 @@ export interface RepeaterListProps<T extends { id: string }> {
   getItemSummary?: (item: T, index: number) => string
   renderItem: (item: T, index: number, controls: RepeaterItemControls) => ReactNode
   className?: string
-}
-
-function reindexPositions<T extends { id: string }>(items: readonly T[]): T[] {
-  return items.map((item, idx) => {
-    const record = item as Record<string, unknown>
-    if (typeof record.position === 'number') {
-      return { ...item, position: idx } as T
-    }
-    return item
-  })
 }
 
 export function RepeaterList<T extends { id: string }>({
@@ -58,6 +52,7 @@ export function RepeaterList<T extends { id: string }>({
   emptyMessage,
   fieldIdPrefix,
   onAdd,
+  onDuplicate,
   onReorder,
   onRemove,
   confirmDelete = true,
@@ -74,6 +69,7 @@ export function RepeaterList<T extends { id: string }>({
   } | null>(null)
 
   const canAdd = maxItems === undefined || items.length < maxItems
+  const canDuplicateItem = Boolean(onDuplicate) && canAdd
   const canRemoveFloor = items.length > minItems && Boolean(onRemove)
 
   const moveItem = (fromIndex: number, toIndex: number) => {
@@ -154,9 +150,15 @@ export function RepeaterList<T extends { id: string }>({
               total: items.length,
               canMoveUp,
               canMoveDown,
+              canDuplicate: canDuplicateItem,
               canRemove: canRemoveFloor,
               moveUp: () => moveItem(index, index - 1),
               moveDown: () => moveItem(index, index + 1),
+              duplicate: () => {
+                if (canDuplicateItem && onDuplicate) {
+                  onDuplicate(index)
+                }
+              },
               requestRemove: () => handleRequestRemove(item, index),
             }
 
@@ -215,6 +217,23 @@ export function RepeaterList<T extends { id: string }>({
                     >
                       <ArrowDown className="size-4" strokeWidth={1.75} aria-hidden="true" />
                     </Button>
+                    {onDuplicate && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-8"
+                        disabled={!canDuplicateItem}
+                        onClick={controls.duplicate}
+                        aria-label={tx(
+                          `Duplikat item ${index + 1}`,
+                          `Duplicate item ${index + 1}`,
+                        )}
+                        title={tx('Duplikat item', 'Duplicate item')}
+                      >
+                        <Copy className="size-4" strokeWidth={1.75} aria-hidden="true" />
+                      </Button>
+                    )}
                     {onRemove && (
                       <Button
                         type="button"

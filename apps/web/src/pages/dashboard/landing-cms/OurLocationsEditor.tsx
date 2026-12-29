@@ -9,6 +9,7 @@ import {
   BilingualField,
   MediaPickerField,
   RepeaterList,
+  reindexPositions,
 } from '@/components/cms'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -150,6 +151,19 @@ export function OurLocationsEditor({
                 },
               ],
             }))
+          }
+          onDuplicate={(idx) =>
+            onCommitChange((prev) => {
+              const source = prev.branches[idx]
+              if (!source || prev.branches.length >= OUR_LOCATIONS_BOUNDS.branches.max) return prev
+              const cloned = {
+                ...structuredClone(source),
+                id: generateSafeCmsId('branch'),
+              }
+              const nextBranches = [...prev.branches]
+              nextBranches.splice(idx + 1, 0, cloned)
+              return { ...prev, branches: reindexPositions(nextBranches) }
+            })
           }
           onReorder={(nextBranches) =>
             onCommitChange((prev) => ({ ...prev, branches: nextBranches }))
@@ -478,6 +492,19 @@ export function OurLocationsEditor({
                 },
               ],
             }))
+          }
+          onDuplicate={(idx) =>
+            onCommitChange((prev) => {
+              const source = prev.reassurance[idx]
+              if (!source || prev.reassurance.length >= OUR_LOCATIONS_BOUNDS.reassurance.max) return prev
+              const cloned = {
+                ...structuredClone(source),
+                id: generateSafeCmsId('reassurance'),
+              }
+              const nextReassurance = [...prev.reassurance]
+              nextReassurance.splice(idx + 1, 0, cloned)
+              return { ...prev, reassurance: reindexPositions(nextReassurance) }
+            })
           }
           onReorder={(nextItems) =>
             onCommitChange((prev) => ({ ...prev, reassurance: nextItems }))

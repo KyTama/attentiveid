@@ -1,10 +1,10 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { normalizeLandingContentMutation, stripHiddenHeroSlide, type HeroSlideItem } from '@attentiveid/shared'
 import { HeroSlideBody } from '@/components/landing/HomepageHero'
 import { getDefaultHeroSlideItems, resolveHeroSlides } from '@/features/content/hero-slides'
-import { withElement } from '@/pages/dashboard/HeroSlideElementsEditor'
+import { HeroSlideElementsEditor, withElement } from '@/pages/dashboard/HeroSlideElementsEditor'
 
 afterEach(cleanup)
 
@@ -83,5 +83,41 @@ describe('hero slide parts', () => {
     }) as unknown as { sections: [{ slideItems: HeroSlideItem[] }] }
     expect(saved.sections[0].slideItems[0]!.elements).toEqual([{ key: 'tag', hidden: true }])
     expect(saved.sections[0].slideItems[0]!.mediaEn?.reference).toBe('media/en.webp')
+  })
+
+  it('respects localeMode (single-language + reveal badge) and routes text edits via onCoalescedChange', () => {
+    const baseSlide = withElement(getDefaultHeroSlideItems()[0]!, 'captionTitle', {
+      text: { id: 'DATANG SAJA', en: 'JUST COME' },
+    })
+    const onCoalescedChange = vi.fn()
+    const onChange = vi.fn()
+
+    render(
+      <HeroSlideElementsEditor
+        slide={baseSlide}
+        localeMode="id"
+        onChange={onChange}
+        onCoalescedChange={onCoalescedChange}
+        upload={vi.fn()}
+      />,
+    )
+
+    // In ID mode, ID input is rendered, EN input is hidden until EN kustom badge is clicked
+    const idInput = screen.getByLabelText('Judul kartu (Indonesia)') as HTMLInputElement
+    expect(idInput.value).toBe('DATANG SAJA')
+    expect(screen.queryByLabelText('Judul kartu (English)')).toBeNull()
+
+    const revealBtn = screen.getAllByRole('button', { name: 'EN kustom' })[0]!
+    fireEvent.click(revealBtn)
+    expect(screen.getByLabelText('Judul kartu (English)')).toBeInTheDocument()
+
+    // Editing text invokes onCoalescedChange with stable coalesce key
+    fireEvent.change(idInput, { target: { value: 'DATANG SEKARANG' } })
+    expect(onCoalescedChange).toHaveBeenCalledTimes(1)
+    const [nextSlide, coalesceKey] = onCoalescedChange.mock.calls[0]!
+    expect(coalesceKey).toBe(`hero.slide.${baseSlide.id}.el.captionTitle.id`)
+    expect(
+      (nextSlide as HeroSlideItem).elements?.find((el) => el.key === 'captionTitle')?.text?.id,
+    ).toBe('DATANG SEKARANG')
   })
 })

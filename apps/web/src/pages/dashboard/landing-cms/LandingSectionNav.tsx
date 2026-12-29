@@ -17,7 +17,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useTx } from '@/features/i18n/use-tx'
 import { cn } from '@/lib/utils'
-import { LANDING_SECTION_META } from './SectionToolbar'
+import { getLandingSectionDefinition } from './section-registry'
 
 export interface LandingSectionNavProps {
   draft: LandingContentMutation
@@ -70,8 +70,8 @@ export function LandingSectionNav({
       <ol className="space-y-1.5">
         {orderedKeys.map((key, index) => {
           const section = draft.sections.find((s) => s.key === key)
-          const meta = LANDING_SECTION_META[key]
-          const label = isEn ? meta.labelEn : meta.labelId
+          const meta = getLandingSectionDefinition(key)
+          const label = isEn ? meta.label.en : meta.label.id
           const isActive = key === activeSectionKey
           const isVisible = section?.visible ?? true
           const isDirty = isSectionModified(draft, serverSnapshot, key)
