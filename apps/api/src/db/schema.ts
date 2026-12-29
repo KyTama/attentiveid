@@ -1,5 +1,6 @@
 import { pgTable, text } from 'drizzle-orm/pg-core';
 
+import type { ArticleFields, PublicationSettings, PublicationSource, ResearcherFields } from '@attentiveid/shared';
 import { relations, sql } from 'drizzle-orm';
 import {
     type AnyPgColumn,
@@ -1414,3 +1415,39 @@ export const measureRequests = pgTable('measure_requests', {
     index('measure_requests_created_idx').on(table.createdAt),
     check('measure_requests_status_valid', sql`${table.status} in ('pending', 'approved', 'rejected')`)
 ]);
+
+// Research publications on /laboratory. `synced` and `edits` are the two layers in packages/shared/src/publication.ts.
+export const researchAuthors = pgTable('research_authors', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    openalexId: text('openalex_id').default('').notNull(),
+    photoUrl: text('photo_url').default('').notNull(),
+    synced: jsonb('synced').$type<ResearcherFields>().notNull(),
+    edits: jsonb('edits').$type<Partial<ResearcherFields>>().default({}).notNull(),
+    source: text('source').$type<PublicationSource>().default('sync').notNull(),
+    archived: boolean('archived').default(false).notNull(),
+    syncedAt: timestamp('synced_at', { withTimezone: true, mode: 'string' }),
+    syncError: text('sync_error').default('').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull()
+});
+
+export const researchPublications = pgTable('research_publications', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    slug: text('slug').notNull(),
+    openalexId: text('openalex_id').default('').notNull(),
+    synced: jsonb('synced').$type<ArticleFields>().notNull(),
+    edits: jsonb('edits').$type<Partial<ArticleFields>>().default({}).notNull(),
+    source: text('source').$type<PublicationSource>().default('sync').notNull(),
+    researcherIds: jsonb('researcher_ids').$type<string[]>().default([]).notNull(),
+    related: jsonb('related').$type<string[]>().default([]).notNull(),
+    archived: boolean('archived').default(false).notNull(),
+    pending: boolean('pending').default(false).notNull(),
+    doiOk: boolean('doi_ok').default(true).notNull(),
+    syncedAt: timestamp('synced_at', { withTimezone: true, mode: 'string' }),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull()
+}, (table) => [uniqueIndex('research_publications_slug_idx').on(table.slug)]);
+
+export const researchSettings = pgTable('research_settings', {
+    id: text('id').primaryKey(),
+    value: jsonb('value').$type<PublicationSettings>().notNull(),
+    lastAutoAt: timestamp('last_auto_at', { withTimezone: true, mode: 'string' })
+});

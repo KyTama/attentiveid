@@ -63,6 +63,8 @@ import { SciBriefCmsPage } from './pages/dashboard/SciBriefCmsPage'
 import { TeamCmsPage } from './pages/dashboard/TeamCmsPage'
 import { LabCmsPage } from './pages/dashboard/LabCmsPage'
 import { LaboratoryPage } from './pages/LaboratoryPage'
+import { PublicationPage } from './pages/PublicationPage'
+import { PublicationsCmsPage } from './pages/dashboard/PublicationsCmsPage'
 import { MeasureRequestPage } from './pages/MeasureRequestPage'
 import { MeasureDownloadPage } from './pages/MeasureDownloadPage'
 import { MeasuresCmsPage } from './pages/dashboard/MeasuresCmsPage'
@@ -115,6 +117,7 @@ export function AppRoutes({
           <Route path="sci-brief" element={<SciBriefPage />} />
           <Route path="sci-brief/:slug" element={<SciBriefDetailPage />} />
           <Route path="laboratory" element={<LaboratoryPage />} />
+          <Route path="laboratory/publications/:slug" element={<PublicationPage />} />
           <Route path="alat-ukur/unduh" element={<MeasureDownloadPage />} />
           <Route path="alat-ukur/:slug" element={<MeasureRequestPage />} />
         </Route>
@@ -199,6 +202,14 @@ export function AppRoutes({
             element={
               <ProtectedRoute allowedRoles={['admin']}>
                 <LabCmsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="publications"
+            element={
+              <ProtectedRoute allowedRoles={['admin']}>
+                <PublicationsCmsPage />
               </ProtectedRoute>
             }
           />

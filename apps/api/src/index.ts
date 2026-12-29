@@ -6,6 +6,9 @@ import { createGmailReader, syncInbox } from './services/email-inbox';
 import { createEmailMessagesRepository } from './repositories/email-messages.repository';
 import { createEmailContactsRepository } from './repositories/email-contacts.repository';
 import { createApp, type App } from './app';
+import { createPublicationsRepository } from './repositories/publications.repository';
+import { createPublicationSync } from './services/publication-sync';
+import { createResearchRegistry } from './services/research-registry';
 import { env } from './config/env';
 import { db } from './db';
 import { eq } from 'drizzle-orm';
@@ -258,7 +261,18 @@ setInterval(() => {
         .catch((error) => console.error('[landing-schedule] failed:', error instanceof Error ? error.name : 'error'));
 }, 60_000).unref();
 
+const publicationsRepository = createPublicationsRepository(db);
+const researchRegistry = createResearchRegistry();
+const publicationSync = createPublicationSync(publicationsRepository, researchRegistry);
+// Publications follow the schedule chosen in the portal; the check itself runs every six hours.
+setInterval(() => {
+    void publicationSync.runDue().catch(() => console.error('[publications] automatic sync failed'));
+}, 6 * 60 * 60 * 1000).unref();
+
 const app = createApp({
+    publicationsRepository,
+    researchRegistry,
+    publicationSync,
     mailer,
     emailBulk,
     emailCampaignsRepository,

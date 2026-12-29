@@ -10,6 +10,10 @@ import { createMeasuresRoutes } from './routes/measures.routes';
 import { createMeasuresRepository, type MeasuresRepository } from './repositories/measures.repository';
 import { createLabRoutes } from './routes/lab.routes';
 import { createLabRepository, type LabRepository } from './repositories/lab.repository';
+import { createPublicationsRoutes } from './routes/publications.routes';
+import { createPublicationsRepository, type PublicationsRepository } from './repositories/publications.repository';
+import { createPublicationSync, type PublicationSync } from './services/publication-sync';
+import { createResearchRegistry, type ResearchRegistry } from './services/research-registry';
 import { createLandingHistoryRoutes } from './routes/landing-history.routes';
 import type { LandingHistory } from './services/landing-history';
 import { createPsychologistsCmsRoutes } from './routes/psychologists-cms';
@@ -72,6 +76,9 @@ export type AppDependencies = PublicContentDependencies & Partial<AuthDependenci
     contentTransitions?: any;
     articleExtrasStore?: ArticleExtrasStore;
     labRepository?: LabRepository;
+    publicationsRepository?: PublicationsRepository;
+    researchRegistry?: ResearchRegistry;
+    publicationSync?: PublicationSync;
     scientistEmail?: string;
     landingHistory?: LandingHistory;
     db?: any;
@@ -339,6 +346,17 @@ export const createApp = (dependencies: AppDependencies) => {
                 notifyEmail: dependencies.alertEmail || 'contact@attentiveid.com',
                 secret: dependencies.paymentSecret || crypto.randomUUID(),
             }))
+            .use((() => {
+                const repository = dependencies.publicationsRepository || createPublicationsRepository(dependencies.db);
+                const registry = dependencies.researchRegistry || createResearchRegistry();
+                return createPublicationsRoutes({
+                    tokenService: dependencies.tokenService!,
+                    userRepository: dependencies.userRepository!,
+                    repository,
+                    registry,
+                    sync: dependencies.publicationSync || createPublicationSync(repository, registry),
+                });
+            })())
             .use(createPrayersRoutes({
                 tokenService: dependencies.tokenService,
                 userRepository: dependencies.userRepository,
