@@ -70,7 +70,7 @@ export const ACCESS_TREE: AccessNode[] = [
     ],
   },
   {
-    id: 'g-studio', labelKey: nav('workspaceStudio'), label: 'Website & Riset', children: [
+    id: 'g-studio', labelKey: nav('workspaceStudio'), label: 'Manajemen Konten Web', children: [
       { id: 'landing', labelKey: nav('navLanding'), label: 'Landing Content', path: '/dashboard/landing', actions: 'RU', admin: 'RU', psychologist: '' },
       { id: 'psychologists', labelKey: nav('navPsychologists'), label: 'Psychologists', path: '/dashboard/psychologists', actions: 'CRU', admin: 'CRU', psychologist: '' },
       { id: 'team', labelKey: nav('navTeam'), label: 'Tim di Website', path: '/dashboard/team', actions: 'CRUD', admin: 'CRUD', psychologist: '' },

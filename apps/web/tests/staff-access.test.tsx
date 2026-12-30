@@ -125,7 +125,7 @@ describe('Roles & Access page', () => {
     const switcher = screen.getAllByRole('button', { name: /switch workspace/i })[0]
     await user.click(switcher)
     expect(screen.queryByRole('menuitemradio', { name: /growth & funnel/i })).toBeNull()
-    const studioOption = screen.getByRole('menuitemradio', { name: /website & research/i })
+    const studioOption = screen.getByRole('menuitemradio', { name: /web content management/i })
     await user.click(studioOption)
     const studioMenu = screen.getAllByRole('navigation')[0]
     const siteLink = within(studioMenu).getByRole('link', { name: /site settings/i })

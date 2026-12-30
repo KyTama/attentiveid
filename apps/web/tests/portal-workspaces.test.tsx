@@ -164,15 +164,15 @@ describe('DashboardLayout Option C workspace UX', () => {
     expect(within(sidebarNav).queryByRole('link', { name: 'MHCU' })).toBeNull()
   }, 30000)
 
-  it('auto-collapses desktop sidebar on /dashboard/landing and lets user expand on demand', async () => {
+  it('keeps desktop sidebar visible when opening /dashboard/landing and lets user collapse manually', async () => {
     const user = userEvent.setup()
     renderPortalAt('/dashboard/landing', makeUser('admin'))
 
-    const toggle = await screen.findByRole('button', { name: /show side menu/i })
-    expect(toggle.getAttribute('aria-pressed')).toBe('true')
+    const toggle = await screen.findByRole('button', { name: /hide side menu/i })
+    expect(toggle.getAttribute('aria-pressed')).toBe('false')
 
     await user.click(toggle)
-    expect(screen.getByRole('button', { name: /hide side menu/i }).getAttribute('aria-pressed')).toBe('false')
+    expect(screen.getByRole('button', { name: /show side menu/i }).getAttribute('aria-pressed')).toBe('true')
   }, 30000)
 
   it('moves My Profile, Account Settings, and Sign Out into the top-right user menu', async () => {

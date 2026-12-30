@@ -55,7 +55,7 @@ describe('dashboard sidebar', () => {
     await user.click(switcher)
     expect(screen.getByRole('menuitemradio', { name: /klinis & klien/i })).toBeInTheDocument()
     expect(screen.getByRole('menuitemradio', { name: /growth & funnel/i })).toBeInTheDocument()
-    await user.click(screen.getByRole('menuitemradio', { name: /website & riset/i }))
+    await user.click(screen.getByRole('menuitemradio', { name: /manajemen konten web/i }))
 
     expect(screen.getByRole('link', { name: /pengaturan situs/i })).toBeInTheDocument()
     await user.click(screen.getByRole('link', { name: /pengaturan situs/i }))
@@ -70,7 +70,7 @@ describe('dashboard sidebar', () => {
     const search = screen.getAllByRole('combobox', { name: /cari menu portal/i })[0]
     await user.type(search, 'whatsapp')
     const option = await screen.findByRole('option', { name: /thumbnail link/i })
-    expect(option).toHaveTextContent('Website & Riset')
+    expect(option).toHaveTextContent('Manajemen Konten Web')
     await user.click(option)
     await waitFor(() => expect(screen.getByRole('heading', { name: /thumbnail link/i })).toBeInTheDocument())
   })

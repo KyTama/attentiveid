@@ -285,9 +285,9 @@ export const PORTAL_WORKSPACES: readonly PortalWorkspaceDef[] = [
   {
     id: 'studio',
     labelKey: 'dashboard.workspaceStudio',
-    defaultLabel: 'Website & Riset',
+    defaultLabel: 'Manajemen Konten Web',
     descriptionKey: 'dashboard.workspaceStudioDesc',
-    defaultDescription: 'Beranda, psikolog, publikasi & pengaturan situs',
+    defaultDescription: 'Beranda, psikolog, artikel & situs',
     icon: 'studio',
     hubs: [
       {

@@ -66,19 +66,7 @@ export function DashboardLayout() {
     }
   })
 
-  // On /dashboard/landing (which has its own section rail + live preview), auto-collapse the portal sidebar
-  // unless the operator explicitly expands it during that visit.
-  const isLandingCmsRoute = location.pathname === '/dashboard/landing' || location.pathname.startsWith('/dashboard/landing/')
-  const [landingExpandedPath, setLandingExpandedPath] = useState<string | null>(null)
-  const isDesktopMenuHidden = isLandingCmsRoute
-    ? landingExpandedPath !== location.pathname
-    : menuHidden
-
   const toggleDesktopMenu = () => {
-    if (isLandingCmsRoute) {
-      setLandingExpandedPath((current) => (current === location.pathname ? null : location.pathname))
-      return
-    }
     setMenuHidden((hidden) => {
       const next = !hidden
       try {
@@ -177,7 +165,7 @@ export function DashboardLayout() {
       {/* Sidebar Desktop */}
       <aside
         className={`${
-          isDesktopMenuHidden ? 'hidden' : 'hidden md:flex'
+          menuHidden ? 'hidden' : 'hidden md:flex'
         } w-64 shrink-0 flex-col border-r border-slate-200/80 bg-white`}
       >
         <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-3.5">
@@ -266,20 +254,20 @@ export function DashboardLayout() {
             <button
               type="button"
               onClick={toggleDesktopMenu}
-              aria-pressed={isDesktopMenuHidden}
+              aria-pressed={menuHidden}
               aria-label={
-                isDesktopMenuHidden
+                menuHidden
                   ? t('dashboard.menuShow', 'Tampilkan menu samping')
                   : t('dashboard.menuHide', 'Sembunyikan menu samping')
               }
               title={
-                isDesktopMenuHidden
+                menuHidden
                   ? t('dashboard.menuShow', 'Tampilkan menu samping')
                   : t('dashboard.menuHide', 'Sembunyikan menu samping')
               }
               className="hidden size-9 cursor-pointer items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 md:inline-flex"
             >
-              {isDesktopMenuHidden ? (
+              {menuHidden ? (
                 <PanelLeftOpen className="size-5 stroke-[1.75]" aria-hidden="true" />
               ) : (
                 <PanelLeftClose className="size-5 stroke-[1.75]" aria-hidden="true" />
