@@ -55,39 +55,37 @@ describe('admin dashboard update', () => {
     await i18n.changeLanguage('en')
   })
 
-  it('groups every form under Formulir, with a sub menu per form', async () => {
+  it('organizes clinical forms cleanly inside the Klinis & Klien workspace without nested accordions', async () => {
     signInAs(makeUser('admin'))
-    const user = userEvent.setup()
     renderAt('/dashboard/account')
 
-    const forms = await screen.findByRole('button', { name: 'Formulir' })
-    await user.click(forms)
-    const panel = document.getElementById(forms.getAttribute('aria-controls') as string) as HTMLElement
-    expect(within(panel).getByRole('link', { name: 'Semua Aktivitas Formulir' })).toHaveAttribute('href', '/dashboard/forms')
-    expect(within(panel).getByRole('button', { name: 'MHCU' })).toBeInTheDocument()
-    expect(within(panel).getByRole('button', { name: 'Goal System Compass' })).toBeInTheDocument()
+    const nav = await screen.findByRole('navigation', { name: 'Klinis & Klien' })
+    expect(within(nav).getByRole('link', { name: 'Semua Aktivitas Formulir' })).toHaveAttribute('href', '/dashboard/forms')
+    expect(within(nav).getByRole('link', { name: 'MHCU' })).toHaveAttribute('href', '/dashboard/assessments/mhcu')
+    expect(within(nav).getByRole('link', { name: 'Goal System Compass' })).toHaveAttribute('href', '/dashboard/assessments/gsc')
   })
 
-  it('opens the MHCU sub menu by itself on a MHCU page', async () => {
+  it('shows the MHCU in-page hub tabs automatically on a MHCU page', async () => {
     signInAs(makeUser('admin'))
     renderAt('/dashboard/assessments/mhcu/invites')
 
-    expect(await screen.findByRole('link', { name: 'Undangan MHCU' })).toHaveAttribute('href', '/dashboard/assessments/mhcu/invites')
-    expect(screen.getByRole('link', { name: 'Pengaturan MHCU' })).toBeInTheDocument()
+    const mhcuTabs = await screen.findByRole('navigation', { name: 'MHCU' })
+    expect(within(mhcuTabs).getByRole('link', { name: 'Undangan' })).toHaveAttribute('href', '/dashboard/assessments/mhcu/invites')
+    expect(within(mhcuTabs).getByRole('link', { name: 'Undangan' })).toHaveAttribute('aria-current', 'page')
+    expect(within(mhcuTabs).getByRole('link', { name: 'Pengaturan' })).toHaveAttribute('href', '/dashboard/assessments/mhcu/settings')
   })
 
   it('shows a psychologist the forms they can use but not the admin pages', async () => {
     signInAs(makeUser('psychologist'))
-    const user = userEvent.setup()
-    renderAt('/dashboard/account')
+    renderAt('/dashboard/wiki/mhcu')
 
-    const forms = await screen.findByRole('button', { name: 'Formulir' })
-    await user.click(forms)
-    await user.click(screen.getByRole('button', { name: 'MHCU' }))
-    expect(screen.getByRole('link', { name: 'Dasbor MHCU' })).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Undangan MHCU' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Pengaturan MHCU' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Konten Website' })).not.toBeInTheDocument()
+    const mhcuTabs = await screen.findByRole('navigation', { name: 'MHCU' })
+    expect(within(mhcuTabs).getByRole('link', { name: 'Dasbor' })).toBeInTheDocument()
+    expect(within(mhcuTabs).getByRole('link', { name: 'Laporan' })).toBeInTheDocument()
+    expect(within(mhcuTabs).getByRole('link', { name: 'Wiki' })).toBeInTheDocument()
+    expect(within(mhcuTabs).queryByRole('link', { name: 'Undangan' })).not.toBeInTheDocument()
+    expect(within(mhcuTabs).queryByRole('link', { name: 'Pengaturan' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Landing Content' })).not.toBeInTheDocument()
   })
 
   it('opens the MHCU wiki with a contents list that matches the sections', async () => {

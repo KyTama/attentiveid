@@ -26,9 +26,15 @@ const otherAdmin = makeAdmin('admin@attentive.id')
 function signInAs(user: UserDto) {
   vi.stubGlobal(
     'fetch',
-    vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ status: 'success', accessToken: 'valid.token', user }),
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/api/auth/')) {
+        return { ok: true, status: 200, json: async () => ({ status: 'success', accessToken: 'valid.token', user }) } as Response
+      }
+      if (url.includes('/api/admin/users')) {
+        return { ok: true, status: 200, json: async () => ({ status: 'success', data: [] }) } as Response
+      }
+      return { ok: false, status: 404, json: async () => ({ status: 'error' }) } as Response
     }),
   )
 }
@@ -60,38 +66,35 @@ describe('dashboard Experimental section', () => {
     expect(canAccessExperimental(null)).toBe(false)
   })
 
-  it('shows Experimental with Forms and System Map, and Sesi Gratis under Formulir', async () => {
+  it('shows Forms and System Map inside Sistem & Akses, and Sesi Gratis inside Growth & Funnel for owner accounts', async () => {
     signInAs(experimentalAdmin)
     const user = userEvent.setup()
     renderAt('/dashboard')
 
-    const experimental = await screen.findByRole('button', { name: /experimental/i })
-    expect(experimental).toHaveAttribute('aria-expanded', 'false')
-    // Sesi Gratis no longer sits at the top level.
+    // Sesi Gratis does not clutter the Clinical overview workspace.
+    await screen.findByText(/selamat datang, admin user/i)
     expect(screen.queryByRole('link', { name: /sesi gratis/i })).not.toBeInTheDocument()
 
-    await user.click(experimental)
-    const group = document.getElementById(experimental.getAttribute('aria-controls') as string) as HTMLElement
-    expect(within(group).getByRole('link', { name: 'Forms' })).toHaveAttribute('href', '/dashboard/experimental/forms')
-    expect(within(group).getByRole('link', { name: 'System Map' })).toHaveAttribute('href', '/dashboard/experimental/system-map')
+    // Experimental tabs live under Sistem & Akses footer link.
+    await user.click(screen.getByRole('link', { name: /sistem & akses/i }))
+    const systemTabs = await screen.findByRole('navigation', { name: /sistem & akses/i })
+    expect(within(systemTabs).getByRole('link', { name: 'Forms' })).toHaveAttribute('href', '/dashboard/experimental/forms')
+    expect(within(systemTabs).getByRole('link', { name: 'System Map' })).toHaveAttribute('href', '/dashboard/experimental/system-map')
 
-    // The free-session form lives with the other forms.
-    const forms = screen.getByRole('button', { name: 'Formulir' })
-    await user.click(forms)
-    const formsPanel = document.getElementById(forms.getAttribute('aria-controls') as string) as HTMLElement
-    const free = within(formsPanel).getByRole('button', { name: 'Sesi Gratis' })
-    await user.click(free)
-    const freePanel = document.getElementById(free.getAttribute('aria-controls') as string) as HTMLElement
-    expect(within(freePanel).getByRole('link', { name: 'Pendaftar Sesi Gratis' })).toHaveAttribute('href', '/dashboard/free-session')
+    // Sesi Gratis lives in Growth & Funnel workspace.
+    await user.click(screen.getByRole('button', { name: /ganti workspace/i }))
+    await user.click(screen.getByRole('menuitemradio', { name: /growth & funnel/i }))
+    expect(screen.getByRole('link', { name: 'Pendaftar Sesi Gratis' })).toHaveAttribute('href', '/dashboard/free-session')
   })
 
-  it('opens the Formulir groups on its own when the Sesi Gratis page is active', async () => {
+  it('activates the Growth & Funnel workspace automatically when Sesi Gratis is active', async () => {
     signInAs(experimentalAdmin)
     renderAt('/dashboard/free-session')
 
-    expect(await screen.findByRole('link', { name: 'Pendaftar Sesi Gratis' })).toHaveAttribute('href', '/dashboard/free-session')
-    expect(screen.getByRole('button', { name: 'Formulir' })).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByRole('button', { name: 'Sesi Gratis' })).toHaveAttribute('aria-expanded', 'true')
+    const link = await screen.findByRole('link', { name: 'Pendaftar Sesi Gratis' })
+    expect(link).toHaveAttribute('href', '/dashboard/free-session')
+    expect(link).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('button', { name: /ganti workspace/i })).toHaveTextContent(/growth & funnel/i)
   })
 
   it('hides Experimental from other admins', async () => {
@@ -99,16 +102,16 @@ describe('dashboard Experimental section', () => {
     renderAt('/dashboard')
 
     await screen.findByText(/selamat datang, admin user/i)
-    expect(screen.queryByRole('button', { name: /experimental/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /sesi gratis/i })).not.toBeInTheDocument()
   })
 
   it('hides Experimental from a superadmin with another email', async () => {
     signInAs({ ...otherAdmin, role: 'superadmin' })
-    renderAt('/dashboard')
+    renderAt('/dashboard/users')
 
-    await screen.findByText(/selamat datang, admin user/i)
-    expect(screen.queryByRole('button', { name: /experimental/i })).not.toBeInTheDocument()
+    const systemTabs = await screen.findByRole('navigation', { name: /sistem & akses/i })
+    expect(within(systemTabs).queryByRole('link', { name: 'Forms' })).not.toBeInTheDocument()
+    expect(within(systemTabs).queryByRole('link', { name: 'System Map' })).not.toBeInTheDocument()
   })
 
   it('blocks a superadmin with another email from the Experimental pages', async () => {
@@ -132,7 +135,7 @@ describe('dashboard Experimental section', () => {
 
     expect(await screen.findByRole('heading', { name: 'Forms' })).toBeInTheDocument()
     expect(screen.getByText(/belum ada form/i)).toBeInTheDocument()
-    // The group opens by itself when one of its pages is active.
-    expect(screen.getByRole('button', { name: /experimental/i })).toHaveAttribute('aria-expanded', 'true')
+    const systemTabs = screen.getByRole('navigation', { name: /sistem & akses/i })
+    expect(within(systemTabs).getByRole('link', { name: 'Forms' })).toHaveAttribute('aria-current', 'page')
   })
 })

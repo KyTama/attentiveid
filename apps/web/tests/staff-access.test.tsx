@@ -113,12 +113,24 @@ describe('Roles & Access page', () => {
   }, 30000)
 
   it('shows a custom account only its ticked pages in the menu, and refuses the rest', async () => {
+    const user = userEvent.setup()
     open('/dashboard/bookings', account('custom', { permissions: { prayers: 'R' } }))
     expect(await screen.findByText(/403/)).toBeTruthy()
     const menu = screen.getAllByRole('navigation')[0]
-    expect(within(menu).getByRole('button', { name: /operations/i })).toBeTruthy()
-    expect(within(menu).queryByRole('button', { name: /website content/i })).toBeNull()
-    expect(within(menu).queryByRole('button', { name: /^email$/i })).toBeNull()
+    expect(within(menu).queryByRole('link', { name: /reservations & booking/i })).toBeNull()
+    expect(within(menu).queryByRole('link', { name: /email/i })).toBeNull()
+    expect(within(menu).queryByRole('link', { name: /landing content/i })).toBeNull()
+
+    // Workspace switcher only exposes workspaces containing permitted pages (no Growth & Funnel)
+    const switcher = screen.getAllByRole('button', { name: /switch workspace/i })[0]
+    await user.click(switcher)
+    expect(screen.queryByRole('menuitemradio', { name: /growth & funnel/i })).toBeNull()
+    const studioOption = screen.getByRole('menuitemradio', { name: /website & research/i })
+    await user.click(studioOption)
+    const studioMenu = screen.getAllByRole('navigation')[0]
+    const siteLink = within(studioMenu).getByRole('link', { name: /site settings/i })
+    expect(siteLink.getAttribute('href')).toBe('/dashboard/prayers')
+    expect(within(studioMenu).queryByRole('link', { name: /landing content/i })).toBeNull()
   }, 30000)
 })
 
