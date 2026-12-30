@@ -48,88 +48,52 @@ const nav = (key: string) => `dashboard.${key}`
 export const ACCESS_TREE: AccessNode[] = [
   { id: 'overview', labelKey: nav('navOverview'), label: 'Overview', path: '/dashboard', actions: 'R', always: 'R', admin: 'R', psychologist: 'R' },
   {
-    id: 'g-forms', labelKey: nav('groupForms'), label: 'Formulir', children: [
+    id: 'g-clinical', labelKey: nav('workspaceClinical'), label: 'Klinis & Klien', children: [
+      { id: 'bookings', labelKey: nav('navBookings'), label: 'Reservasi & Booking', path: '/dashboard/bookings', actions: 'RUD', locked: { D: 'owner' }, admin: 'RU', psychologist: '' },
       { id: 'forms-hub', labelKey: nav('navFormsAll'), label: 'Semua Aktivitas Formulir', path: '/dashboard/forms', actions: 'R', derivedFrom: ['mhcu', 'gsc'], admin: 'R', psychologist: 'r' },
-      {
-        id: 'g-mhcu', labelKey: nav('navFormMhcu'), label: 'MHCU', children: [
-          { id: 'mhcu', labelKey: nav('navMhcuDashboard'), label: 'Dasbor MHCU', path: '/dashboard/assessments/mhcu', actions: 'RUD', locked: { D: 'owner' }, admin: 'RU', psychologist: 'ru', note: { id: 'Lihat berarti semua klien.', en: 'Read means every client.' } },
-          { id: 'mhcu-invites', labelKey: nav('navMhcuInvites'), label: 'Undangan MHCU', path: '/dashboard/assessments/mhcu/invites', actions: 'CRD', admin: 'CRD', psychologist: '' },
-          { id: 'mhcu-laporan', labelKey: nav('navMhcuReport'), label: 'Laporan MHCU', path: '/dashboard/mhcu-laporan', actions: 'R', always: 'R', admin: 'R', psychologist: 'R', note: { id: 'Dibuka dengan tautan dari Sheet.', en: 'Opened with the link from the Sheet.' } },
-          { id: 'mhcu-settings', labelKey: nav('navMhcuSettings'), label: 'Pengaturan MHCU', path: '/dashboard/assessments/mhcu/settings', actions: 'RU', admin: 'RU', psychologist: '' },
-        ],
-      },
-      {
-        id: 'g-gsc', labelKey: nav('navFormGsc'), label: 'Goal System Compass', children: [
-          { id: 'gsc', labelKey: nav('navGscResults'), label: 'Hasil GSC', path: '/dashboard/assessments/gsc', actions: 'RUD', locked: { D: 'owner' }, admin: 'RU', psychologist: 'RU' },
-        ],
-      },
-      {
-        id: 'g-free', labelKey: nav('navFormFree'), label: 'Sesi Gratis', children: [
-          { id: 'free-session', labelKey: nav('navFreeSessionLeads'), label: 'Pendaftar Sesi Gratis', path: '/dashboard/free-session', actions: 'RUD', locked: { R: 'owner', U: 'owner', D: 'owner' }, admin: 'RU', psychologist: '' },
-        ],
-      },
+      { id: 'mhcu', labelKey: nav('navMhcuDashboard'), label: 'Dasbor MHCU', path: '/dashboard/assessments/mhcu', actions: 'RUD', locked: { D: 'owner' }, admin: 'RU', psychologist: 'ru', note: { id: 'Lihat berarti semua klien.', en: 'Read means every client.' } },
+      { id: 'mhcu-invites', labelKey: nav('navMhcuInvites'), label: 'Undangan MHCU', path: '/dashboard/assessments/mhcu/invites', actions: 'CRD', admin: 'CRD', psychologist: '' },
+      { id: 'mhcu-laporan', labelKey: nav('navMhcuReport'), label: 'Laporan MHCU', path: '/dashboard/mhcu-laporan', actions: 'R', always: 'R', admin: 'R', psychologist: 'R', note: { id: 'Dibuka dengan tautan dari Sheet.', en: 'Opened with the link from the Sheet.' } },
+      { id: 'mhcu-settings', labelKey: nav('navMhcuSettings'), label: 'Pengaturan MHCU', path: '/dashboard/assessments/mhcu/settings', actions: 'RU', admin: 'RU', psychologist: '' },
+      { id: 'wiki-mhcu', labelKey: nav('navWikiMhcu'), label: 'Wiki MHCU', path: '/dashboard/wiki/mhcu', actions: 'R', admin: 'R', psychologist: 'R' },
+      { id: 'gsc', labelKey: nav('navGscResults'), label: 'Hasil GSC', path: '/dashboard/assessments/gsc', actions: 'RUD', locked: { D: 'owner' }, admin: 'RU', psychologist: 'RU' },
     ],
   },
   {
-    id: 'g-email', labelKey: nav('groupEmail'), label: 'Email', children: [
+    id: 'g-growth', labelKey: nav('workspaceGrowth'), label: 'Growth & Funnel', children: [
+      { id: 'ad-tracker', labelKey: nav('navTestTracking'), label: 'Pelacak Iklan', path: '/dashboard/test-tracking', actions: 'RU', admin: 'RU', psychologist: '', note: { id: 'Tab Koneksi hanya pemilik.', en: 'The Connections tab is owner only.' } },
+      { id: 'traffic', labelKey: nav('navTraffic'), label: 'Traffic Monitor', path: '/dashboard/traffic', actions: 'R', admin: 'R', psychologist: '' },
       { id: 'email-chats', labelKey: nav('navEmailChats'), label: 'Percakapan', path: '/dashboard/email/chats', actions: 'CR', admin: 'CR', psychologist: '', note: { id: 'Tambah berarti membalas lewat email.', en: 'Create means replying by e-mail.' } },
       { id: 'email-contacts', labelKey: nav('navEmailContacts'), label: 'Kontak', path: '/dashboard/email/contacts', actions: 'CRUD', admin: 'CRUD', psychologist: '' },
       { id: 'email-send', labelKey: nav('navEmailSend'), label: 'Kirim massal', path: '/dashboard/email/send', actions: 'CRUD', admin: 'CRUD', psychologist: '', note: { id: 'Ubah termasuk mengirim.', en: 'Update includes sending.' } },
+      { id: 'free-session', labelKey: nav('navFreeSessionLeads'), label: 'Pendaftar Sesi Gratis', path: '/dashboard/free-session', actions: 'RUD', locked: { R: 'owner', U: 'owner', D: 'owner' }, admin: 'RU', psychologist: '' },
     ],
   },
   {
-    id: 'g-content', labelKey: nav('groupContent'), label: 'Konten Website', children: [
+    id: 'g-studio', labelKey: nav('workspaceStudio'), label: 'Website & Riset', children: [
       { id: 'landing', labelKey: nav('navLanding'), label: 'Landing Content', path: '/dashboard/landing', actions: 'RU', admin: 'RU', psychologist: '' },
-      { id: 'testimonials', labelKey: nav('navTestimonials'), label: 'Testimoni Klien', path: '/dashboard/testimonials', actions: 'RU', admin: 'RU', psychologist: '' },
-      { id: 'featured', labelKey: nav('navFeaturedProducts'), label: 'Produk Featured', path: '/dashboard/featured-products', actions: 'CRUD', admin: 'CRUD', psychologist: '' },
-      { id: 'share-previews', labelKey: nav('navSharePreviews'), label: 'Thumbnail Link', path: '/dashboard/share-previews', actions: 'RUD', admin: 'RUD', psychologist: '' },
-      { id: 'site-settings', labelKey: nav('navSiteSettings'), label: 'Pengaturan Situs', path: '/dashboard/site-settings', actions: 'RU', admin: 'RU', psychologist: '' },
-    ],
-  },
-  {
-    id: 'g-team', labelKey: nav('groupTeam'), label: 'Tim & Psikolog', children: [
       { id: 'psychologists', labelKey: nav('navPsychologists'), label: 'Psychologists', path: '/dashboard/psychologists', actions: 'CRU', admin: 'CRU', psychologist: '' },
       { id: 'team', labelKey: nav('navTeam'), label: 'Tim di Website', path: '/dashboard/team', actions: 'CRUD', admin: 'CRUD', psychologist: '' },
-      { id: 'profile', labelKey: nav('navProfile'), label: 'Profil Saya', path: '/dashboard/profile', actions: 'RU', admin: 'ru', psychologist: 'ru', note: { id: 'Hanya profil sendiri.', en: 'Own profile only.' } },
-    ],
-  },
-  {
-    id: 'g-research', labelKey: nav('groupResearch'), label: 'Riset & Publikasi', children: [
       { id: 'articles', labelKey: nav('navArticles'), label: 'Articles Management', path: '/dashboard/articles', actions: 'CRUD', admin: 'CRUD', psychologist: 'cru' },
       { id: 'sci-brief', labelKey: nav('navSciBrief'), label: 'Sci-Brief', path: '/dashboard/sci-brief', actions: 'CRUD', admin: 'CRUD', psychologist: '' },
       { id: 'measures', labelKey: nav('navMeasures'), label: 'Permintaan Alat Ukur', path: '/dashboard/measures', actions: 'RUD', admin: 'RUD', psychologist: '', note: { id: 'Ubah termasuk menyetujui dan mengunggah berkas.', en: 'Update includes approving and uploading the file.' } },
       { id: 'laboratory', labelKey: nav('navLab'), label: 'Laboratorium', path: '/dashboard/laboratory', actions: 'CRUD', admin: 'CRUD', psychologist: '' },
-    ],
-  },
-  {
-    id: 'g-operations', labelKey: nav('groupOperations'), label: 'Operasional', children: [
-      { id: 'bookings', labelKey: nav('navBookings'), label: 'Reservasi & Booking', path: '/dashboard/bookings', actions: 'RUD', locked: { D: 'owner' }, admin: 'RU', psychologist: '' },
+      { id: 'testimonials', labelKey: nav('navTestimonials'), label: 'Testimoni Klien', path: '/dashboard/testimonials', actions: 'RU', admin: 'RU', psychologist: '' },
+      { id: 'featured', labelKey: nav('navFeaturedProducts'), label: 'Produk Featured', path: '/dashboard/featured-products', actions: 'CRUD', admin: 'CRUD', psychologist: '' },
+      { id: 'site-settings', labelKey: nav('navSiteSettings'), label: 'Pengaturan Situs', path: '/dashboard/site-settings', actions: 'RU', admin: 'RU', psychologist: '' },
+      { id: 'share-previews', labelKey: nav('navSharePreviews'), label: 'Thumbnail Link', path: '/dashboard/share-previews', actions: 'RUD', admin: 'RUD', psychologist: '' },
       { id: 'prayers', labelKey: nav('navPrayers'), label: 'Doa Pengunjung', path: '/dashboard/prayers', actions: 'RUD', admin: 'RUD', psychologist: '' },
-      { id: 'ad-tracker', labelKey: nav('navTestTracking'), label: 'Pelacak Iklan', path: '/dashboard/test-tracking', actions: 'RU', admin: 'RU', psychologist: '', note: { id: 'Tab Koneksi hanya pemilik.', en: 'The Connections tab is owner only.' } },
-      { id: 'traffic', labelKey: nav('navTraffic'), label: 'Traffic Monitor', path: '/dashboard/traffic', actions: 'R', admin: 'R', psychologist: '' },
-    ],
-  },
-  {
-    id: 'g-tools', labelKey: nav('groupTools'), label: 'Alat Bantu', children: [
       { id: 'qr', labelKey: nav('navQrGenerator'), label: 'QR Generator', path: '/dashboard/qr-generator', actions: 'CRUD', admin: 'CRUD', psychologist: 'CRUD' },
     ],
   },
   {
-    id: 'g-wiki', labelKey: nav('groupWiki'), label: 'Wiki & Panduan', children: [
-      { id: 'wiki-mhcu', labelKey: nav('navWikiMhcu'), label: 'Wiki MHCU', path: '/dashboard/wiki/mhcu', actions: 'R', admin: 'R', psychologist: 'R' },
-    ],
-  },
-  {
-    id: 'g-settings', labelKey: nav('groupSettings'), label: 'Pengaturan', children: [
+    id: 'g-system', labelKey: nav('workspaceSystem'), label: 'Sistem & Akses', children: [
+      { id: 'profile', labelKey: nav('navProfile'), label: 'Profil Saya', path: '/dashboard/profile', actions: 'RU', admin: 'ru', psychologist: 'ru', note: { id: 'Hanya profil sendiri.', en: 'Own profile only.' } },
       { id: 'account', labelKey: nav('navAccount'), label: 'Pengaturan Akun', path: '/dashboard/account', actions: 'RU', always: 'RU', admin: 'ru', psychologist: 'ru' },
-      { id: 'reports', labelKey: nav('navReports'), label: 'Laporan Bug & Saran', path: '/dashboard/reports', actions: 'RUD', locked: { U: 'handler', D: 'owner' }, admin: 'R', psychologist: '' },
-      { id: 'updates', labelKey: nav('navUpdates'), label: 'Riwayat Update', path: '/dashboard/updates', actions: 'CRUD', locked: { C: 'handler', U: 'handler', D: 'handler' }, admin: 'R', psychologist: '' },
       { id: 'users', labelKey: nav('navUsers'), label: 'Manajemen Staff', path: '/dashboard/users', actions: 'CRU', locked: { C: 'admin', U: 'admin' }, admin: 'CRU', psychologist: '' },
       { id: 'roles', labelKey: nav('navRoles'), label: 'Peran & Akses', path: '/dashboard/roles', actions: 'RU', locked: { R: 'superadmin', U: 'superadmin' }, admin: '', psychologist: '' },
-    ],
-  },
-  {
-    id: 'g-experimental', labelKey: nav('navExperimental'), label: 'Experimental', children: [
+      { id: 'reports', labelKey: nav('navReports'), label: 'Laporan Bug & Saran', path: '/dashboard/reports', actions: 'RUD', locked: { U: 'handler', D: 'owner' }, admin: 'R', psychologist: '' },
+      { id: 'updates', labelKey: nav('navUpdates'), label: 'Riwayat Update', path: '/dashboard/updates', actions: 'CRUD', locked: { C: 'handler', U: 'handler', D: 'handler' }, admin: 'R', psychologist: '' },
       { id: 'experimental-forms', labelKey: nav('navForms'), label: 'Forms', path: '/dashboard/experimental/forms', actions: 'R', locked: { R: 'owner' }, admin: '', psychologist: '' },
       { id: 'system-map', labelKey: nav('navSystemMap'), label: 'System Map', path: '/dashboard/experimental/system-map', actions: 'R', locked: { R: 'owner' }, admin: '', psychologist: '' },
     ],

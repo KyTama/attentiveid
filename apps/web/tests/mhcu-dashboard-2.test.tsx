@@ -455,10 +455,11 @@ describe('MHCU invitation links page', () => {
     expect(screen.queryByRole('heading', { name: 'Tautan undangan' })).not.toBeInTheDocument()
   })
 
-  it('keeps the header light: the invitation and settings pages are reached from the side menu, not from here', async () => {
+  it('keeps the header light: the invitation and settings pages are reached from the portal navigation, not duplicated in the page action bar', async () => {
     setup('/dashboard/assessments/mhcu')
-    expect(await screen.findByRole('button', { name: 'Muat ulang' })).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Tautan undangan' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Pengaturan' })).not.toBeInTheDocument()
+    const refreshButton = await screen.findByRole('button', { name: 'Muat ulang' })
+    const headerRow = refreshButton.closest('div') as HTMLElement
+    expect(within(headerRow).queryByRole('link', { name: 'Tautan undangan' })).not.toBeInTheDocument()
+    expect(within(headerRow).queryByRole('link', { name: 'Pengaturan' })).not.toBeInTheDocument()
   })
 })

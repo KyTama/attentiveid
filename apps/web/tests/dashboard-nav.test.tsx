@@ -43,20 +43,26 @@ describe('dashboard sidebar', () => {
     await i18n.changeLanguage('en')
   })
 
-  it('groups the menus instead of listing them all at the top level', async () => {
+  it('separates menus into focused workspaces instead of listing all 35 pages at once', async () => {
+    const user = userEvent.setup()
     renderDashboard()
     await screen.findByText(/selamat datang, admin user/i)
-    const aside = screen.getAllByRole('navigation')[0]
-    for (const group of [/konten website/i, /tim & psikolog/i, /riset & publikasi/i, /operasional/i, /pengaturan/i]) {
-      expect(aside.querySelector('button[aria-expanded]') && screen.getAllByRole('button', { name: group }).length).toBeGreaterThan(0)
-    }
-    // A page only appears once its group is opened.
+
+    // Starts in Klinis & Klien workspace: Website pages like Thumbnail Link are hidden to prevent clutter.
     expect(screen.queryAllByRole('link', { name: /thumbnail link/i })).toHaveLength(0)
-    await userEvent.setup().click(screen.getAllByRole('button', { name: /konten website/i })[0])
-    expect(screen.getAllByRole('link', { name: /thumbnail link/i }).length).toBeGreaterThan(0)
+
+    const switcher = screen.getByRole('button', { name: /ganti workspace/i })
+    await user.click(switcher)
+    expect(screen.getByRole('menuitemradio', { name: /klinis & klien/i })).toBeInTheDocument()
+    expect(screen.getByRole('menuitemradio', { name: /growth & funnel/i })).toBeInTheDocument()
+    await user.click(screen.getByRole('menuitemradio', { name: /website & riset/i }))
+
+    expect(screen.getByRole('link', { name: /pengaturan situs/i })).toBeInTheDocument()
+    await user.click(screen.getByRole('link', { name: /pengaturan situs/i }))
+    expect(await screen.findByRole('link', { name: /thumbnail link/i })).toBeInTheDocument()
   })
 
-  it('searches the menus and opens the chosen page', async () => {
+  it('searches the menus across workspaces and opens the chosen page', async () => {
     const user = userEvent.setup()
     renderDashboard()
     await screen.findByText(/selamat datang, admin user/i)
@@ -64,8 +70,8 @@ describe('dashboard sidebar', () => {
     const search = screen.getAllByRole('combobox', { name: /cari menu portal/i })[0]
     await user.type(search, 'whatsapp')
     const option = await screen.findByRole('option', { name: /thumbnail link/i })
-    expect(option).toHaveTextContent('Konten Website')
-    await user.keyboard('{Enter}')
+    expect(option).toHaveTextContent('Website & Riset')
+    await user.click(option)
     await waitFor(() => expect(screen.getByRole('heading', { name: /thumbnail link/i })).toBeInTheDocument())
   })
 
@@ -77,17 +83,17 @@ describe('dashboard sidebar', () => {
     expect(await screen.findByText(/tidak ada menu untuk/i)).toBeInTheDocument()
   })
 
-  it('follows the language toggle: switching to English translates the menus and the overview', async () => {
+  it('follows the language toggle: switching to English translates the workspaces, menus, and overview', async () => {
     renderDashboard()
     await screen.findByText(/selamat datang, admin user/i)
-    expect(screen.getAllByRole('button', { name: /konten website/i }).length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: /ganti workspace/i })).toHaveTextContent(/klinis & klien/i)
 
     await act(async () => {
       await i18n.changeLanguage('en')
     })
     expect(await screen.findByText(/welcome, admin user/i)).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: /website content/i }).length).toBeGreaterThan(0)
-    expect(screen.queryByRole('button', { name: /konten website/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /switch workspace/i })).toHaveTextContent(/clinical & clients/i)
+    expect(screen.queryByText(/klinis & klien/i)).not.toBeInTheDocument()
     expect(screen.getByText(/system operations summary/i)).toBeInTheDocument()
   })
 })
